@@ -1,4 +1,5 @@
 ﻿using Fin.Domain.Enums;
+using System.ComponentModel.DataAnnotations;
 
 namespace Fin.Infra.DTOs
 {
@@ -20,21 +21,26 @@ namespace Fin.Infra.DTOs
         /// <summary>
         /// Tipo da transação (Receita ou Despesa).
         /// </summary>
+        [Required(ErrorMessage = "O campo {0} é obrigatório")]
         public TransacaoType Type { get; set; }
 
         /// <summary>
         /// Descrição ou título da transação.
         /// </summary>
+        [Required(ErrorMessage = "O campo {0} é obrigatório")]
+        [StringLength(255, ErrorMessage = "O campo {0} precisa ter entre {2} e {1} caracteres", MinimumLength = 2)]
         public string Titulo { get; set; }
 
         /// <summary>
         /// Valor monetário da transação.
         /// </summary>
+        [Required(ErrorMessage = "O campo {0} é obrigatório")]
         public decimal Valor { get; set; }
 
         /// <summary>
         /// ID da categoria associada a esta transação.
         /// </summary>
+        [Required(ErrorMessage = "O campo {0} é obrigatório")]
         public string CategoriaId { get; set; }
 
         /// <summary>
@@ -45,11 +51,13 @@ namespace Fin.Infra.DTOs
         /// <summary>
         /// Data em que a transação ocorreu.
         /// </summary>
+        [Required(ErrorMessage = "O cam")]
         public DateTime DataMovimentacao { get; set; }
 
         /// <summary>
         /// Indica se a transação é recorrente.
         /// </summary>
+        [Required(ErrorMessage = "O campo {0} é obrigatório")]
         public bool IsRecurring { get; set; }
 
         /// <summary>
