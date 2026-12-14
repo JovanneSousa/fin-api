@@ -87,9 +87,13 @@ namespace Fin.Infra.Repositories
         public async Task ShowHiddenCategory(string userId, Categoria categoria)
             => await ExecuteAsync(async () =>
             {
-                _context.UserHiddenCategories.Remove(
-                    await _context.UserHiddenCategories
-                        .FirstOrDefaultAsync(uhc => uhc.UserId == userId && uhc.CategoryId == categoria.Id));
+                var hidden = await _context.UserHiddenCategories
+                    .FirstOrDefaultAsync(uhc => uhc.UserId == userId && uhc.CategoryId == categoria.Id);
+
+                if (hidden is null)
+                    return;
+
+                _context.UserHiddenCategories.Remove(hidden);
                 await SaveChangesAsync();
             });
 
@@ -127,6 +131,44 @@ namespace Fin.Infra.Repositories
                 return true;
             });
 
+        public async Task<bool> UpsertIconePersonalizadoAsync(string usuarioId, string categoriaId, string iconId)
+            => await ExecuteAsync(async () =>
+            {
+                var existente = await _context.IconeCategoriaUsuarios
+                    .FirstOrDefaultAsync(c => c.UserId == usuarioId && c.CategoriaId == categoriaId);
+
+                if (existente is null)
+                {
+                    await _context.IconeCategoriaUsuarios.AddAsync(new IconeCategoriaUsuario
+                    {
+                        UserId = usuarioId,
+                        CategoriaId = categoriaId,
+                        IconId = iconId
+                    });
+                }
+                else if (existente.IconId != iconId)
+                {
+                    existente.IconId = iconId;
+                }
+
+                await SaveChangesAsync();
+                return true;
+            });
+
+        public async Task<bool> RemoverIconePersonalizadoAsync(string usuarioId, string categoriaId)
+            => await ExecuteAsync(async () =>
+            {
+                var existente = await _context.IconeCategoriaUsuarios
+                    .FirstOrDefaultAsync(c => c.UserId == usuarioId && c.CategoriaId == categoriaId);
+
+                if (existente is null)
+                    return true;
+
+                _context.IconeCategoriaUsuarios.Remove(existente);
+                await SaveChangesAsync();
+                return true;
+            });
+
         public async Task<CorCategoriaUsuario> GetCorByUsuarioAsync(string usuarioId, string categoriaId)
             => await ExecuteAsync(
                 async () => await _context.CorCategoriaUsuarios
@@ -144,6 +186,44 @@ namespace Fin.Infra.Repositories
             => await ExecuteAsync(async () =>
             {
                 await _context.CorCategoriaUsuarios.AddAsync(corCategoriaUsuario);
+                await SaveChangesAsync();
+                return true;
+            });
+
+        public async Task<bool> UpsertCorPersonalizadaAsync(string usuarioId, string categoriaId, string corId)
+            => await ExecuteAsync(async () =>
+            {
+                var existente = await _context.CorCategoriaUsuarios
+                    .FirstOrDefaultAsync(c => c.UserId == usuarioId && c.CategoriaId == categoriaId);
+
+                if (existente is null)
+                {
+                    await _context.CorCategoriaUsuarios.AddAsync(new CorCategoriaUsuario
+                    {
+                        UserId = usuarioId,
+                        CategoriaId = categoriaId,
+                        CorId = corId
+                    });
+                }
+                else if (existente.CorId != corId)
+                {
+                    existente.CorId = corId;
+                }
+
+                await SaveChangesAsync();
+                return true;
+            });
+
+        public async Task<bool> RemoverCorPersonalizadaAsync(string usuarioId, string categoriaId)
+            => await ExecuteAsync(async () =>
+            {
+                var existente = await _context.CorCategoriaUsuarios
+                    .FirstOrDefaultAsync(c => c.UserId == usuarioId && c.CategoriaId == categoriaId);
+
+                if (existente is null)
+                    return true;
+
+                _context.CorCategoriaUsuarios.Remove(existente);
                 await SaveChangesAsync();
                 return true;
             });
