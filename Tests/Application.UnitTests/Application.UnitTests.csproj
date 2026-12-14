@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Src\Fin.Application\Fin.Application.csproj" />
+    <ProjectReference Include="..\..\Src\Fin.Infra\Fin.Infra.csproj" />
   </ItemGroup>
 
   <ItemGroup>
