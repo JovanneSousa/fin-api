@@ -10,41 +10,21 @@ namespace Fin.Infra.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropForeignKey(
-                name: "FK_CorCategoriaUsuarios_Cor_CorId",
-                table: "CorCategoriaUsuarios");
-
-            migrationBuilder.DropForeignKey(
-                name: "FK_IconeCategoriaUsuarios_Icon_IconId",
-                table: "IconeCategoriaUsuarios");
-
-            migrationBuilder.DropForeignKey(
-                name: "FK_Transactions_Categories_CategoriaId",
-                table: "Transactions");
-
-            migrationBuilder.DropForeignKey(
-                name: "FK_Transactions_Transactions_ParentTransactionId",
-                table: "Transactions");
-
-            migrationBuilder.DropForeignKey(
-                name: "FK_Transactions_Usuarios_UsuarioId",
-                table: "Transactions");
-
-            migrationBuilder.DropIndex(
-                name: "IX_Transactions_UsuarioId",
-                table: "Transactions");
-
-            migrationBuilder.DropPrimaryKey(
-                name: "PK_IconeCategoriaUsuarios",
-                table: "IconeCategoriaUsuarios");
-
-            migrationBuilder.DropPrimaryKey(
-                name: "PK_CorCategoriaUsuarios",
-                table: "CorCategoriaUsuarios");
-
-            migrationBuilder.DropColumn(
-                name: "UsuarioId",
-                table: "Transactions");
+            // Remoção idempotente de constraints/índices/coluna sombra para compatibilidade com bancos criados antes do InitialSyncMigration
+            migrationBuilder.Sql(@"
+                ALTER TABLE ""CorCategoriaUsuarios"" DROP CONSTRAINT IF EXISTS ""FK_CorCategoriaUsuarios_Cor_CorId"";
+                ALTER TABLE ""IconeCategoriaUsuarios"" DROP CONSTRAINT IF EXISTS ""FK_IconeCategoriaUsuarios_Icon_IconId"";
+                ALTER TABLE ""Transactions"" DROP CONSTRAINT IF EXISTS ""FK_Transactions_Categories_CategoriaId"";
+                ALTER TABLE ""Transactions"" DROP CONSTRAINT IF EXISTS ""FK_Transactions_Transactions_ParentTransactionId"";
+                ALTER TABLE ""Transactions"" DROP CONSTRAINT IF EXISTS ""FK_Transactions_Usuarios_UsuarioId"";
+                ALTER TABLE ""Transactions"" DROP CONSTRAINT IF EXISTS ""FK_Transactions_Usuario_UsuarioId"";
+                ALTER TABLE ""Transactions"" DROP CONSTRAINT IF EXISTS ""FK_Transactions_Usuarios_UserId"";
+                ALTER TABLE ""Categories"" DROP CONSTRAINT IF EXISTS ""FK_Categories_Usuarios_UserId"";
+                DROP INDEX IF EXISTS ""IX_Transactions_UsuarioId"";
+                ALTER TABLE ""IconeCategoriaUsuarios"" DROP CONSTRAINT IF EXISTS ""PK_IconeCategoriaUsuarios"";
+                ALTER TABLE ""CorCategoriaUsuarios"" DROP CONSTRAINT IF EXISTS ""PK_CorCategoriaUsuarios"";
+                ALTER TABLE ""Transactions"" DROP COLUMN IF EXISTS ""UsuarioId"" CASCADE;
+            ");
 
             // Saneamento defensivo idempotente antes de aplicar novas PKs, FKs e limites de tamanho
             migrationBuilder.Sql(@"
