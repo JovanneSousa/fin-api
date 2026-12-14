@@ -14,7 +14,7 @@ builder.Services
     .AddApiConfig()
     .AddDiConfig()
     .AddSwaggerConfig()
-    .AddDbContextConfig(configuration)
+    .AddDbContextConfig(configuration, builder.Environment)
     .AddCorsConfig(configuration)
     .AddJovanneJwksClient(configuration, builder.Environment.IsDevelopment())
     .AddSerilogConfig(builder.Host)

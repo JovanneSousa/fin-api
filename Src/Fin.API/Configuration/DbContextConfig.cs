@@ -5,7 +5,10 @@ namespace Fin.Api.Configuration
 {
     public static class DbContextConfig
     {
-        public static IServiceCollection AddDbContextConfig(this IServiceCollection services, IConfiguration configuration)
+        public static IServiceCollection AddDbContextConfig(
+            this IServiceCollection services,
+            IConfiguration configuration,
+            IHostEnvironment environment)
         {
             services.AddDbContext<ApiDbContext>(o =>
             {
@@ -17,9 +20,12 @@ namespace Fin.Api.Configuration
 
                 o.UseNpgsql(connectionString);
 
-                o.LogTo(Console.WriteLine, LogLevel.Information);
-
-                o.EnableSensitiveDataLogging();
+                if (environment.IsDevelopment())
+                {
+                    o.LogTo(Console.WriteLine, LogLevel.Information);
+                    o.EnableSensitiveDataLogging();
+                    o.EnableDetailedErrors();
+                }
             });
 
             return services;
