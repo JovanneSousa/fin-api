@@ -23,6 +23,8 @@ namespace Fin.Application.Interfaces.Repositories
         Task<IconeCategoriaUsuario> GetIconsByUsuarioAsync(string usuarioId, string categoriaId);
         Task<bool> DeleteIconCategoriaUsuario(IconeCategoriaUsuario iconeCategoriaUsuario);
         Task<bool> SalvaIconePersonalizado(IconeCategoriaUsuario iconeCategoriaUsuario);
+        Task<bool> UpsertIconePersonalizadoAsync(string usuarioId, string categoriaId, string iconId);
+        Task<bool> RemoverIconePersonalizadoAsync(string usuarioId, string categoriaId);
 
 
         // Cores
@@ -30,5 +32,7 @@ namespace Fin.Application.Interfaces.Repositories
         Task<CorCategoriaUsuario> GetCorByUsuarioAsync(string usuarioId, string categoriaId);
         Task<bool> DeleteCorPersonalizadaAsync(CorCategoriaUsuario corCategoriaUsuario);
         Task<bool> SalvaCorPersonalizadaAsync(CorCategoriaUsuario corCategoriaUsuario);
+        Task<bool> UpsertCorPersonalizadaAsync(string usuarioId, string categoriaId, string corId);
+        Task<bool> RemoverCorPersonalizadaAsync(string usuarioId, string categoriaId);
     }
 }
