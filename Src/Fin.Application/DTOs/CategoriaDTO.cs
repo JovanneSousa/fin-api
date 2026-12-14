@@ -68,8 +68,9 @@ namespace Fin.Application.DTOs
                 Name = categoria.Name,
                 Type = categoria.Type,
                 UserId = categoria.UserId,
-                IconId = categoria.IconId,
-                CorId = categoria.CorId,
+                IsDefault = categoria.IsDefault,
+                IconId = categoria.Icone?.Id ?? categoria.IconId,
+                CorId = categoria.Cor?.Id ?? categoria.CorId,
 
                 Icone = categoria.Icone is null
                     ? null!
