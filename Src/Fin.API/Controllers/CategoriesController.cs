@@ -45,7 +45,7 @@ namespace Fin.Api.Controllers
         /// <response code="200">Retorna a lista de categorias.</response>
         [HttpGet]
         [ClaimsAuthorize( "FIN:CTG_LER")]
-        [ProducesResponseType(typeof(IEnumerable<CategoriaDTO>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ResponseSuccessDTO<IEnumerable<CategoriaDTO>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<IEnumerable<CategoriaDTO>>> ListarCategorias() 
             => CustomResponse(await _categoriaService.ListCategoriasAsync(UsuarioId));
@@ -57,7 +57,7 @@ namespace Fin.Api.Controllers
         /// <response code="200">Retorna a lista de ícones.</response>
         [HttpGet("icones")]
         [ClaimsAuthorize( "FIN:CTG_LER")]
-        [ProducesResponseType(typeof(IEnumerable<IconDTO>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ResponseSuccessDTO<IEnumerable<IconDTO>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<IEnumerable<IconDTO>>> ListarIcones()
             => CustomResponse(await _categoriaService.ListarIconesAsync());
@@ -69,7 +69,7 @@ namespace Fin.Api.Controllers
         /// <response code="200">Retorna a lista de cores.</response>
         [HttpGet("cores")]
         [ClaimsAuthorize( "FIN:CTG_LER")]
-        [ProducesResponseType(typeof(IEnumerable<CorDTO>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ResponseSuccessDTO<IEnumerable<CorDTO>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<IEnumerable<CorDTO>>> ListarCores()
             => CustomResponse(await _categoriaService.ListarCoresAsync());
@@ -83,7 +83,7 @@ namespace Fin.Api.Controllers
         /// <response code="400">Se houver erros de validação.</response>
         [HttpPost]
         [ClaimsAuthorize( "FIN:CTG_CRIAR")]
-        [ProducesResponseType(typeof(CategoriaDTO), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ResponseSuccessDTO<CategoriaDTO>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<CategoriaDTO>> Cadastrar([FromBody] CategoriaDTO categoria)
             => CustomResponse(await _categoriaService.CreateCategoriaAsync(UsuarioId, categoria));
@@ -98,7 +98,7 @@ namespace Fin.Api.Controllers
         /// <response code="400">Se houver erros de validação.</response>
         [HttpPut("atualizar/{id}")]
         [ClaimsAuthorize( "FIN:CTG_CRIAR")]
-        [ProducesResponseType(typeof(CategoriaDTO), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ResponseSuccessDTO<CategoriaDTO>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<CategoriaDTO>> AtualizarCategoria([FromBody] CategoriaUpdateDTO categoria, string id)
             => CustomResponse(await _categoriaService.AtualizarCategoria(categoria, UsuarioId, id));
@@ -116,6 +116,6 @@ namespace Fin.Api.Controllers
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<bool>> Deletar(string id)
-            => CustomResponse(!await _categoriaService.DeleteCategoriaAsync(UsuarioId, id));
+            => CustomResponse(await _categoriaService.DeleteCategoriaAsync(UsuarioId, id));
     }
 }

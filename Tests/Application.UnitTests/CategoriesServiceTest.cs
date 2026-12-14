@@ -1,7 +1,7 @@
 using AutoMapper;
 using Fin.Application.DTOs;
+using Fin.Application.Interfaces;
 using Fin.Application.Interfaces.Repositories;
-using Fin.Application.Interfaces.Services;
 using Fin.Application.Notificacoes;
 using Fin.Application.Services;
 using Fin.Domain.Exceptions;
@@ -15,8 +15,8 @@ namespace Application.UnitTests
     {
         private readonly Mock<ICategoriaRepository> _repositoryMock;
         private readonly Mock<ITransacaoRepository> _transacaoRepositoryMock;
+        private readonly Mock<IUnitOfWork> _unitOfWorkMock;
         private readonly Mock<INotificador> _notificadorMock;
-        private readonly Mock<ITransacaoService> _transacaoServiceMock;
         private readonly Mock<IMapper> _mapperMock;
         private readonly CategoriaService _service;
 
@@ -24,15 +24,19 @@ namespace Application.UnitTests
         {
             _repositoryMock = new Mock<ICategoriaRepository>();
             _transacaoRepositoryMock = new Mock<ITransacaoRepository>();
+            _unitOfWorkMock = new Mock<IUnitOfWork>();
             _notificadorMock = new Mock<INotificador>();
-            _transacaoServiceMock = new Mock<ITransacaoService>();
             _mapperMock = new Mock<IMapper>();
+
+            _unitOfWorkMock
+                .Setup(u => u.ExecuteInTransactionAsync(It.IsAny<Func<Task<bool>>>(), It.IsAny<CancellationToken>()))
+                .Returns((Func<Task<bool>> op, CancellationToken _) => op());
 
             _service = new CategoriaService(
                 _repositoryMock.Object,
                 _transacaoRepositoryMock.Object,
+                _unitOfWorkMock.Object,
                 _notificadorMock.Object,
-                _transacaoServiceMock.Object,
                 _mapperMock.Object
             );
         }
@@ -630,21 +634,28 @@ namespace Application.UnitTests
         }
 
         [Fact]
-        public async Task AtualizarCategoria_DefaultCategoryUpdateIconWithoutExistingCustomIconSuccess_ShouldSaveIconAndReturnCategory()
+        public async Task AtualizarCategoria_DefaultCategoryUpdateIconSuccess_ShouldUpsertAtomicallyAndReload()
         {
             // Arrange
             var categoryId = "cat-123";
             var userId = "user-123";
-            var category = CreateTestCategoria(id: categoryId, userId: userId, isDefault: true, name: "Alimentacao", type: TransacaoType.Despesa, iconId: "old-icon");
+            var category = CreateTestCategoria(id: categoryId, userId: null!, isDefault: true, name: "Alimentacao", type: TransacaoType.Despesa, iconId: "old-icon", corId: "old-cor");
+            var reloaded = CreateTestCategoria(id: categoryId, userId: null!, isDefault: true, name: "Alimentacao", type: TransacaoType.Despesa, iconId: "old-icon", corId: "old-cor");
+            reloaded.IconeCategoriaUsuario.Add(new IconeCategoriaUsuario
+            {
+                UserId = userId,
+                CategoriaId = categoryId,
+                IconId = "new-icon",
+                Icone = new Icon { Id = "new-icon", Name = "NovoIcone", Url = "novo.png" }
+            });
+
             var updateDto = new CategoriaUpdateDTO { Name = "Alimentacao", Type = TransacaoType.Despesa, IconId = "new-icon" };
 
-            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId))
-                .ReturnsAsync(category);
+            _repositoryMock.SetupSequence(repo => repo.GetByIdAsync(categoryId, userId))
+                .ReturnsAsync(category)
+                .ReturnsAsync(reloaded);
 
-            _repositoryMock.Setup(repo => repo.GetIconsByUsuarioAsync(userId, categoryId))
-                .ReturnsAsync((IconeCategoriaUsuario)null!);
-
-            _repositoryMock.Setup(repo => repo.SalvaIconePersonalizado(It.Is<IconeCategoriaUsuario>(i => i.UserId == userId && i.CategoriaId == categoryId && i.IconId == "new-icon")))
+            _repositoryMock.Setup(repo => repo.UpsertIconePersonalizadoAsync(userId, categoryId, "new-icon"))
                 .ReturnsAsync(true);
 
             // Act
@@ -652,31 +663,28 @@ namespace Application.UnitTests
 
             // Assert
             Assert.NotNull(result);
-            _repositoryMock.Verify(repo => repo.GetIconsByUsuarioAsync(userId, categoryId), Times.Once);
-            _repositoryMock.Verify(repo => repo.SalvaIconePersonalizado(It.IsAny<IconeCategoriaUsuario>()), Times.Once);
-            _repositoryMock.Verify(repo => repo.DeleteIconCategoriaUsuario(It.IsAny<IconeCategoriaUsuario>()), Times.Never);
+            Assert.True(result.IsDefault);
+            Assert.Equal("new-icon", result.IconId);
+            Assert.Equal("new-icon", result.Icone.Id);
+            Assert.Equal("NovoIcone", result.Icone.Name);
+            _repositoryMock.Verify(repo => repo.UpsertIconePersonalizadoAsync(userId, categoryId, "new-icon"), Times.Once);
+            _unitOfWorkMock.Verify(u => u.ExecuteInTransactionAsync(It.IsAny<Func<Task<bool>>>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
-        public async Task AtualizarCategoria_DefaultCategoryUpdateIconWithExistingCustomIconSuccess_ShouldDeleteOldSaveNewAndReturnCategory()
+        public async Task AtualizarCategoria_DefaultCategoryWithPartialPayloadNullNameAndType_ShouldAllowUpdatingIconAndCor()
         {
             // Arrange
             var categoryId = "cat-123";
             var userId = "user-123";
-            var category = CreateTestCategoria(id: categoryId, userId: userId, isDefault: true, name: "Alimentacao", type: TransacaoType.Despesa, iconId: "old-icon");
-            var updateDto = new CategoriaUpdateDTO { Name = "Alimentacao", Type = TransacaoType.Despesa, IconId = "new-icon" };
-            var existingIconCustom = new IconeCategoriaUsuario { UserId = userId, CategoriaId = categoryId, IconId = "some-custom-icon" };
+            var category = CreateTestCategoria(id: categoryId, userId: null!, isDefault: true, name: "Alimentacao", type: TransacaoType.Despesa, iconId: "old-icon", corId: "old-cor");
+            var updateDto = new CategoriaUpdateDTO { Name = null, Type = null, IconId = "new-icon", CorId = "new-cor" };
 
             _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId))
                 .ReturnsAsync(category);
-
-            _repositoryMock.Setup(repo => repo.GetIconsByUsuarioAsync(userId, categoryId))
-                .ReturnsAsync(existingIconCustom);
-
-            _repositoryMock.Setup(repo => repo.DeleteIconCategoriaUsuario(existingIconCustom))
+            _repositoryMock.Setup(repo => repo.UpsertIconePersonalizadoAsync(userId, categoryId, "new-icon"))
                 .ReturnsAsync(true);
-
-            _repositoryMock.Setup(repo => repo.SalvaIconePersonalizado(It.Is<IconeCategoriaUsuario>(i => i.UserId == userId && i.CategoriaId == categoryId && i.IconId == "new-icon")))
+            _repositoryMock.Setup(repo => repo.UpsertCorPersonalizadaAsync(userId, categoryId, "new-cor"))
                 .ReturnsAsync(true);
 
             // Act
@@ -684,81 +692,28 @@ namespace Application.UnitTests
 
             // Assert
             Assert.NotNull(result);
-            _repositoryMock.Verify(repo => repo.GetIconsByUsuarioAsync(userId, categoryId), Times.Once);
-            _repositoryMock.Verify(repo => repo.DeleteIconCategoriaUsuario(existingIconCustom), Times.Once);
-            _repositoryMock.Verify(repo => repo.SalvaIconePersonalizado(It.IsAny<IconeCategoriaUsuario>()), Times.Once);
+            _repositoryMock.Verify(repo => repo.UpsertIconePersonalizadoAsync(userId, categoryId, "new-icon"), Times.Once);
+            _repositoryMock.Verify(repo => repo.UpsertCorPersonalizadaAsync(userId, categoryId, "new-cor"), Times.Once);
+            _notificadorMock.Verify(n => n.Handle<CategoriaDTO>(It.IsAny<string>()), Times.Never);
         }
 
         [Fact]
-        public async Task AtualizarCategoria_DefaultCategoryUpdateIconDeleteFailure_ShouldReturnNullAndNotifyError()
+        public async Task AtualizarCategoria_DefaultCategoryResettingIconAndCorToDefault_ShouldRemoveOverrides()
         {
             // Arrange
             var categoryId = "cat-123";
             var userId = "user-123";
-            var category = CreateTestCategoria(id: categoryId, userId: userId, isDefault: true, name: "Alimentacao", type: TransacaoType.Despesa, iconId: "old-icon");
-            var updateDto = new CategoriaUpdateDTO { Name = "Alimentacao", Type = TransacaoType.Despesa, IconId = "new-icon" };
-            var existingIconCustom = new IconeCategoriaUsuario { UserId = userId, CategoriaId = categoryId, IconId = "some-custom-icon" };
+            var category = CreateTestCategoria(id: categoryId, userId: null!, isDefault: true, name: "Alimentacao", type: TransacaoType.Despesa, iconId: "default-icon", corId: "default-cor");
+            category.IconeCategoriaUsuario.Add(new IconeCategoriaUsuario { UserId = userId, CategoriaId = categoryId, IconId = "custom-icon", Icone = new Icon { Id = "custom-icon", Name = "Custom", Url = "c.png" } });
+            category.CorCategoriaUsuarios.Add(new CorCategoriaUsuario { UserId = userId, CategoriaId = categoryId, CorId = "custom-cor", Cor = new Cor { Id = "custom-cor", Url = "#123456" } });
+
+            var updateDto = new CategoriaUpdateDTO { IconId = "default-icon", CorId = "default-cor" };
 
             _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId))
                 .ReturnsAsync(category);
-
-            _repositoryMock.Setup(repo => repo.GetIconsByUsuarioAsync(userId, categoryId))
-                .ReturnsAsync(existingIconCustom);
-
-            _repositoryMock.Setup(repo => repo.DeleteIconCategoriaUsuario(existingIconCustom))
-                .ReturnsAsync(false);
-
-            // Act
-            var result = await _service.AtualizarCategoria(updateDto, userId, categoryId);
-
-            // Assert
-            Assert.Null(result);
-            _notificadorMock.Verify(n => n.Handle<CategoriaDTO>("Houve um problema ao atualizar a categoria!"), Times.Once);
-            _repositoryMock.Verify(repo => repo.SalvaIconePersonalizado(It.IsAny<IconeCategoriaUsuario>()), Times.Never);
-        }
-
-        [Fact]
-        public async Task AtualizarCategoria_DefaultCategoryUpdateIconSaveFailure_ShouldReturnNullAndNotifyError()
-        {
-            // Arrange
-            var categoryId = "cat-123";
-            var userId = "user-123";
-            var category = CreateTestCategoria(id: categoryId, userId: userId, isDefault: true, name: "Alimentacao", type: TransacaoType.Despesa, iconId: "old-icon");
-            var updateDto = new CategoriaUpdateDTO { Name = "Alimentacao", Type = TransacaoType.Despesa, IconId = "new-icon" };
-
-            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId))
-                .ReturnsAsync(category);
-
-            _repositoryMock.Setup(repo => repo.GetIconsByUsuarioAsync(userId, categoryId))
-                .ReturnsAsync((IconeCategoriaUsuario)null!);
-
-            _repositoryMock.Setup(repo => repo.SalvaIconePersonalizado(It.IsAny<IconeCategoriaUsuario>()))
-                .ReturnsAsync(false);
-
-            // Act
-            var result = await _service.AtualizarCategoria(updateDto, userId, categoryId);
-
-            // Assert
-            Assert.Null(result);
-            _notificadorMock.Verify(n => n.Handle<CategoriaDTO>("Houve um problema ao atualizar a categoria!"), Times.Once);
-        }
-
-        [Fact]
-        public async Task AtualizarCategoria_DefaultCategoryUpdateColorWithoutExistingCustomColorSuccess_ShouldSaveColorAndReturnCategory()
-        {
-            // Arrange
-            var categoryId = "cat-123";
-            var userId = "user-123";
-            var category = CreateTestCategoria(id: categoryId, userId: userId, isDefault: true, name: "Alimentacao", type: TransacaoType.Despesa, corId: "old-cor");
-            var updateDto = new CategoriaUpdateDTO { Name = "Alimentacao", Type = TransacaoType.Despesa, CorId = "new-cor" };
-
-            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId))
-                .ReturnsAsync(category);
-
-            _repositoryMock.Setup(repo => repo.GetCorByUsuarioAsync(userId, categoryId))
-                .ReturnsAsync((CorCategoriaUsuario)null!);
-
-            _repositoryMock.Setup(repo => repo.SalvaCorPersonalizadaAsync(It.Is<CorCategoriaUsuario>(c => c.UserId == userId && c.CategoriaId == categoryId && c.CorId == "new-cor")))
+            _repositoryMock.Setup(repo => repo.RemoverIconePersonalizadoAsync(userId, categoryId))
+                .ReturnsAsync(true);
+            _repositoryMock.Setup(repo => repo.RemoverCorPersonalizadaAsync(userId, categoryId))
                 .ReturnsAsync(true);
 
             // Act
@@ -766,95 +721,160 @@ namespace Application.UnitTests
 
             // Assert
             Assert.NotNull(result);
-            _repositoryMock.Verify(repo => repo.GetCorByUsuarioAsync(userId, categoryId), Times.Once);
-            _repositoryMock.Verify(repo => repo.SalvaCorPersonalizadaAsync(It.IsAny<CorCategoriaUsuario>()), Times.Once);
-            _repositoryMock.Verify(repo => repo.DeleteCorPersonalizadaAsync(It.IsAny<CorCategoriaUsuario>()), Times.Never);
+            _repositoryMock.Verify(repo => repo.RemoverIconePersonalizadoAsync(userId, categoryId), Times.Once);
+            _repositoryMock.Verify(repo => repo.RemoverCorPersonalizadaAsync(userId, categoryId), Times.Once);
+            _repositoryMock.Verify(repo => repo.UpsertIconePersonalizadoAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            _repositoryMock.Verify(repo => repo.UpsertCorPersonalizadaAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
 
         [Fact]
-        public async Task AtualizarCategoria_DefaultCategoryUpdateColorWithExistingCustomColorSuccess_ShouldDeleteOldSaveNewAndReturnCategory()
+        public async Task AtualizarCategoria_DefaultCategoryUpdateIconFailure_ShouldReturnNullAndNotifyError()
         {
             // Arrange
             var categoryId = "cat-123";
             var userId = "user-123";
-            var category = CreateTestCategoria(id: categoryId, userId: userId, isDefault: true, name: "Alimentacao", type: TransacaoType.Despesa, corId: "old-cor");
+            var category = CreateTestCategoria(id: categoryId, userId: null!, isDefault: true, name: "Alimentacao", type: TransacaoType.Despesa, iconId: "old-icon");
+            var updateDto = new CategoriaUpdateDTO { Name = "Alimentacao", Type = TransacaoType.Despesa, IconId = "new-icon" };
+
+            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId))
+                .ReturnsAsync(category);
+            _repositoryMock.Setup(repo => repo.UpsertIconePersonalizadoAsync(userId, categoryId, "new-icon"))
+                .ReturnsAsync(false);
+
+            // Act
+            var result = await _service.AtualizarCategoria(updateDto, userId, categoryId);
+
+            // Assert
+            Assert.Null(result);
+            _notificadorMock.Verify(n => n.Handle<bool>("Houve um problema ao atualizar a categoria!"), Times.Once);
+        }
+
+        [Fact]
+        public async Task AtualizarCategoria_DefaultCategoryUpdateColorFailure_ShouldReturnNullAndNotifyError()
+        {
+            // Arrange
+            var categoryId = "cat-123";
+            var userId = "user-123";
+            var category = CreateTestCategoria(id: categoryId, userId: null!, isDefault: true, name: "Alimentacao", type: TransacaoType.Despesa, corId: "old-cor");
             var updateDto = new CategoriaUpdateDTO { Name = "Alimentacao", Type = TransacaoType.Despesa, CorId = "new-cor" };
-            var existingCorCustom = new CorCategoriaUsuario { UserId = userId, CategoriaId = categoryId, CorId = "some-custom-cor" };
+
+            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId))
+                .ReturnsAsync(category);
+            _repositoryMock.Setup(repo => repo.UpsertCorPersonalizadaAsync(userId, categoryId, "new-cor"))
+                .ReturnsAsync(false);
+
+            // Act
+            var result = await _service.AtualizarCategoria(updateDto, userId, categoryId);
+
+            // Assert
+            Assert.Null(result);
+            _notificadorMock.Verify(n => n.Handle<bool>("Houve um problema ao atualizar a categoria!"), Times.Once);
+        }
+
+        [Fact]
+        public async Task AtualizarCategoria_CustomCategoryOwnedByAnotherUser_ShouldReturnNullAndNotifyError()
+        {
+            // Arrange
+            var categoryId = "cat-123";
+            var userId = "user-123";
+            var category = CreateTestCategoria(id: categoryId, userId: "other-user", isDefault: false);
+            var updateDto = new CategoriaUpdateDTO { Name = "Hacked" };
 
             _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId))
                 .ReturnsAsync(category);
 
-            _repositoryMock.Setup(repo => repo.GetCorByUsuarioAsync(userId, categoryId))
-                .ReturnsAsync(existingCorCustom);
+            // Act
+            var result = await _service.AtualizarCategoria(updateDto, userId, categoryId);
 
-            _repositoryMock.Setup(repo => repo.DeleteCorPersonalizadaAsync(existingCorCustom))
-                .ReturnsAsync(true);
+            // Assert
+            Assert.Null(result);
+            _notificadorMock.Verify(n => n.Handle<CategoriaDTO>("Você não tem permissão para atualizar esta categoria."), Times.Once);
+            _repositoryMock.Verify(repo => repo.UpdateAsync(It.IsAny<Categoria>()), Times.Never);
+        }
 
-            _repositoryMock.Setup(repo => repo.SalvaCorPersonalizadaAsync(It.Is<CorCategoriaUsuario>(c => c.UserId == userId && c.CategoriaId == categoryId && c.CorId == "new-cor")))
+        [Fact]
+        public async Task AtualizarCategoria_CustomCategoryChangeTypeWithTransactions_ShouldReturnNullAndNotifyError()
+        {
+            // Arrange
+            var categoryId = "cat-123";
+            var userId = "user-123";
+            var category = CreateTestCategoria(id: categoryId, userId: userId, isDefault: false, type: TransacaoType.Despesa);
+            var updateDto = new CategoriaUpdateDTO { Name = category.Name, Type = TransacaoType.Renda };
+
+            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId))
+                .ReturnsAsync(category);
+            _transacaoRepositoryMock.Setup(t => t.TransactionsExistsByCategoryAsync(userId, categoryId))
                 .ReturnsAsync(true);
 
             // Act
             var result = await _service.AtualizarCategoria(updateDto, userId, categoryId);
+
+            // Assert
+            Assert.Null(result);
+            _notificadorMock.Verify(n => n.Handle<CategoriaDTO>("Não é possível alterar o tipo de uma categoria associada a transações."), Times.Once);
+            _repositoryMock.Verify(repo => repo.UpdateAsync(It.IsAny<Categoria>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task AtualizarCategoria_CustomCategoryRenameToExistingActiveCategory_ShouldReturnNullAndNotifyError()
+        {
+            // Arrange
+            var categoryId = "cat-123";
+            var userId = "user-123";
+            var category = CreateTestCategoria(id: categoryId, userId: userId, isDefault: false, name: "Lazer 2", type: TransacaoType.Despesa);
+            var existingDuplicate = CreateTestCategoria(id: "cat-999", userId: userId, isDefault: false, name: "Alimentação", type: TransacaoType.Despesa);
+            var updateDto = new CategoriaUpdateDTO { Name = "Alimentação", Type = TransacaoType.Despesa };
+
+            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId))
+                .ReturnsAsync(category);
+            _repositoryMock.Setup(repo => repo.GetCategoryByNameAndUserIdAsync(userId, "Alimentação", TransacaoType.Despesa))
+                .ReturnsAsync(existingDuplicate);
+            _repositoryMock.Setup(repo => repo.IsCategoryHiddenAsync(userId, existingDuplicate.Id))
+                .ReturnsAsync(false);
+
+            // Act
+            var result = await _service.AtualizarCategoria(updateDto, userId, categoryId);
+
+            // Assert
+            Assert.Null(result);
+            _notificadorMock.Verify(n => n.Handle<CategoriaDTO>("Categoria já existe para este usuário."), Times.Once);
+            _repositoryMock.Verify(repo => repo.UpdateAsync(It.IsAny<Categoria>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task CreateCategoriaAsync_NewCategory_ShouldReloadHydratedIconAndCor()
+        {
+            // Arrange (Issue #14)
+            var userId = "user-123";
+            var inputDto = CreateTestCategoriaDTO(id: "cat-new", iconId: "icon-1", corId: "cor-1");
+            var createdWithoutNavs = new Categoria
+            {
+                Id = "cat-new",
+                Name = inputDto.Name,
+                Type = inputDto.Type,
+                UserId = userId,
+                IconId = "icon-1",
+                CorId = "cor-1"
+            };
+            var reloadedWithNavs = CreateTestCategoria(id: "cat-new", name: inputDto.Name, type: inputDto.Type, userId: userId, iconId: "icon-1", corId: "cor-1");
+
+            _repositoryMock.Setup(repo => repo.GetCategoryByNameAndUserIdAsync(userId, inputDto.Name, inputDto.Type))
+                .ReturnsAsync((Categoria)null!);
+            _repositoryMock.Setup(repo => repo.AddAsync(It.IsAny<Categoria>()))
+                .ReturnsAsync(createdWithoutNavs);
+            _repositoryMock.Setup(repo => repo.GetByIdAsync("cat-new", userId))
+                .ReturnsAsync(reloadedWithNavs);
+
+            // Act
+            var result = await _service.CreateCategoriaAsync(userId, inputDto);
 
             // Assert
             Assert.NotNull(result);
-            _repositoryMock.Verify(repo => repo.GetCorByUsuarioAsync(userId, categoryId), Times.Once);
-            _repositoryMock.Verify(repo => repo.DeleteCorPersonalizadaAsync(existingCorCustom), Times.Once);
-            _repositoryMock.Verify(repo => repo.SalvaCorPersonalizadaAsync(It.IsAny<CorCategoriaUsuario>()), Times.Once);
-        }
-
-        [Fact]
-        public async Task AtualizarCategoria_DefaultCategoryUpdateColorDeleteFailure_ShouldReturnNullAndNotifyError()
-        {
-            // Arrange
-            var categoryId = "cat-123";
-            var userId = "user-123";
-            var category = CreateTestCategoria(id: categoryId, userId: userId, isDefault: true, name: "Alimentacao", type: TransacaoType.Despesa, corId: "old-cor");
-            var updateDto = new CategoriaUpdateDTO { Name = "Alimentacao", Type = TransacaoType.Despesa, CorId = "new-cor" };
-            var existingCorCustom = new CorCategoriaUsuario { UserId = userId, CategoriaId = categoryId, CorId = "some-custom-cor" };
-
-            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId))
-                .ReturnsAsync(category);
-
-            _repositoryMock.Setup(repo => repo.GetCorByUsuarioAsync(userId, categoryId))
-                .ReturnsAsync(existingCorCustom);
-
-            _repositoryMock.Setup(repo => repo.DeleteCorPersonalizadaAsync(existingCorCustom))
-                .ReturnsAsync(false);
-
-            // Act
-            var result = await _service.AtualizarCategoria(updateDto, userId, categoryId);
-
-            // Assert
-            Assert.Null(result);
-            _notificadorMock.Verify(n => n.Handle<CategoriaDTO>("Houve um problema ao atualizar a categoria!"), Times.Once);
-            _repositoryMock.Verify(repo => repo.SalvaCorPersonalizadaAsync(It.IsAny<CorCategoriaUsuario>()), Times.Never);
-        }
-
-        [Fact]
-        public async Task AtualizarCategoria_DefaultCategoryUpdateColorSaveFailure_ShouldReturnNullAndNotifyError()
-        {
-            // Arrange
-            var categoryId = "cat-123";
-            var userId = "user-123";
-            var category = CreateTestCategoria(id: categoryId, userId: userId, isDefault: true, name: "Alimentacao", type: TransacaoType.Despesa, corId: "old-cor");
-            var updateDto = new CategoriaUpdateDTO { Name = "Alimentacao", Type = TransacaoType.Despesa, CorId = "new-cor" };
-
-            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId))
-                .ReturnsAsync(category);
-
-            _repositoryMock.Setup(repo => repo.GetCorByUsuarioAsync(userId, categoryId))
-                .ReturnsAsync((CorCategoriaUsuario)null!);
-
-            _repositoryMock.Setup(repo => repo.SalvaCorPersonalizadaAsync(It.IsAny<CorCategoriaUsuario>()))
-                .ReturnsAsync(false);
-
-            // Act
-            var result = await _service.AtualizarCategoria(updateDto, userId, categoryId);
-
-            // Assert
-            Assert.Null(result);
-            _notificadorMock.Verify(n => n.Handle<CategoriaDTO>("Houve um problema ao atualizar a categoria!"), Times.Once);
+            Assert.NotNull(result.Icone);
+            Assert.NotNull(result.Cor);
+            Assert.Equal("icon-1", result.Icone.Id);
+            Assert.Equal("cor-1", result.Cor.Id);
+            _repositoryMock.Verify(repo => repo.GetByIdAsync("cat-new", userId), Times.Once);
         }
 
         #endregion
