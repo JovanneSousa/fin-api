@@ -55,7 +55,7 @@ namespace Fin.Application.http.RequestDTO
             => new Transacao
             {
                 Type = Type,
-                Titulo = Description,
+                Titulo = Description?.Trim(),
                 Valor = Amount,
                 CategoriaId = CategoryId,
                 DataMovimentacao = TransactionDate,
