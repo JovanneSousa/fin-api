@@ -51,7 +51,7 @@ namespace Fin.Application.DTOs
         /// <summary>
         /// Data em que a transação ocorreu.
         /// </summary>
-        [Required(ErrorMessage = "O cam")]
+        [Required(ErrorMessage = "O campo {0} é obrigatório")]
         public DateTime DataMovimentacao { get; set; }
 
         /// <summary>
@@ -83,7 +83,13 @@ namespace Fin.Application.DTOs
         /// <summary>
         /// Verifica se o número de parcelas é válido para parcelamento.
         /// </summary>
+        /// <summary>
+        /// ID da transação principal (preenchido apenas em lançamentos filhos de recorrência/parcelamento).
+        /// </summary>
+        public string? ParentTransactionId { get; set; }
+
         public bool ParcelaValida(int parcelas)
-            => parcelas >= 2;
+            => parcelas >= Fin.Domain.Models.Transacao.MinParcelas
+               && parcelas <= Fin.Domain.Models.Transacao.MaxParcelas;
     }
 }
