@@ -1,6 +1,7 @@
 using AutoMapper;
 using Fin.Application.DTOs;
 using Fin.Application.http.RequestDTO;
+using Fin.Application.Interfaces;
 using Fin.Application.Interfaces.Repositories;
 using Fin.Application.Notificacoes;
 using Fin.Application.Services;
@@ -13,1285 +14,719 @@ namespace Application.UnitTests
 {
     public class TransacaoServiceTest
     {
-        private readonly Mock<ITransacaoRepository> _transacaoRepository;
-        private readonly Mock<INotificador> _notificador;
-        private readonly Mock<IMapper> _mapper;
-        private readonly TransactionService _transacaoService;
+        private const string UserId = "user-123";
+        private const string CategoriaId = "cat-123";
+
+        private readonly Mock<ITransacaoRepository> _transacaoRepository = new();
+        private readonly Mock<ICategoriaRepository> _categoriaRepository = new();
+        private readonly Mock<IUnitOfWork> _unitOfWork = new();
+        private readonly Mock<INotificador> _notificador = new();
+        private readonly Mock<IMapper> _mapper = new();
+        private readonly TransactionService _service;
+
+        private readonly List<Transacao> _adicionadas = new();
+        private readonly List<Transacao> _adicionadasEmLote = new();
 
         public TransacaoServiceTest()
         {
-            _notificador = new Mock<INotificador>();
-            _transacaoRepository = new Mock<ITransacaoRepository>();
-            _mapper = new Mock<IMapper>();
-            _transacaoService = new TransactionService(_transacaoRepository.Object, _notificador.Object, _mapper.Object);
+            _service = new TransactionService(
+                _transacaoRepository.Object,
+                _categoriaRepository.Object,
+                _unitOfWork.Object,
+                _notificador.Object,
+                _mapper.Object);
 
-            // Configure IMapper dynamic mocks
+            _unitOfWork
+                .Setup(u => u.ExecuteInTransactionAsync(It.IsAny<Func<Task<TransacaoDTO>>>(), It.IsAny<CancellationToken>()))
+                .Returns((Func<Task<TransacaoDTO>> op, CancellationToken _) => op());
+            _unitOfWork
+                .Setup(u => u.ExecuteInTransactionAsync(It.IsAny<Func<Task<bool>>>(), It.IsAny<CancellationToken>()))
+                .Returns((Func<Task<bool>> op, CancellationToken _) => op());
+
             _mapper.Setup(m => m.Map<TransacaoDTO>(It.IsAny<Transacao>()))
-                .Returns((Transacao s) => s == null ? null! : new TransacaoDTO
-                {
-                    Id = s.Id,
-                    UserId = s.UserId,
-                    Type = s.Type,
-                    Titulo = s.Titulo,
-                    Valor = s.Valor,
-                    CategoriaId = s.CategoriaId,
-                    DataMovimentacao = s.DataMovimentacao,
-                    IsRecurring = s.IsRecurring,
-                    RecorrenciaType = s.RecorrenciaType,
-                    RecorrenciaEndDate = s.RecorrenciaEndDate,
-                    Parcelas = s.Parcelas,
-                    ParcelaAtual = s.ParcelaAtual
-                });
-
+                .Returns((Transacao s) => s == null ? null! : ToDto(s));
             _mapper.Setup(m => m.Map<IEnumerable<TransacaoDTO>>(It.IsAny<IEnumerable<Transacao>>()))
-                .Returns((IEnumerable<Transacao> s) => s == null ? null! : s.Select(x => new TransacaoDTO
-                {
-                    Id = x.Id,
-                    UserId = x.UserId,
-                    Type = x.Type,
-                    Titulo = x.Titulo,
-                    Valor = x.Valor,
-                    CategoriaId = x.CategoriaId,
-                    DataMovimentacao = x.DataMovimentacao,
-                    IsRecurring = x.IsRecurring,
-                    RecorrenciaType = x.RecorrenciaType,
-                    RecorrenciaEndDate = x.RecorrenciaEndDate,
-                    Parcelas = x.Parcelas,
-                    ParcelaAtual = x.ParcelaAtual
-                }).ToList());
+                .Returns((IEnumerable<Transacao> s) => s?.Select(ToDto).ToList()!);
 
             _notificador.Setup(n => n.Handle<IEnumerable<TransacaoDTO>>(It.IsAny<string>()))
                 .Returns((IEnumerable<TransacaoDTO>)null!);
-
-            _notificador.Setup(n => n.Handle<IEnumerable<Transacao>>(It.IsAny<string>()))
-                .Returns((IEnumerable<Transacao>)null!);
-
             _notificador.Setup(n => n.Handle<IEnumerable<SaldoMensalDTO>>(It.IsAny<string>()))
                 .Returns((IEnumerable<SaldoMensalDTO>)null!);
+
+            _categoriaRepository
+                .Setup(r => r.GetByIdAsync(CategoriaId, UserId))
+                .ReturnsAsync(Categoria(CategoriaId, TransacaoType.Despesa));
+            _categoriaRepository
+                .Setup(r => r.IsCategoryHiddenAsync(UserId, It.IsAny<string>()))
+                .ReturnsAsync(false);
+
+            _transacaoRepository.Setup(r => r.AddAsync(It.IsAny<Transacao>()))
+                .ReturnsAsync(true)
+                .Callback<Transacao>(t => _adicionadas.Add(t));
+            _transacaoRepository.Setup(r => r.AddRangeAsync(It.IsAny<List<Transacao>>()))
+                .ReturnsAsync(true)
+                .Callback<List<Transacao>>(l => _adicionadasEmLote.AddRange(l));
+            _transacaoRepository.Setup(r => r.UpdateAsync(It.IsAny<Transacao>())).ReturnsAsync(true);
+            _transacaoRepository.Setup(r => r.DeleteAsync(It.IsAny<Transacao>())).ReturnsAsync(true);
+            _transacaoRepository.Setup(r => r.RemoveRangeAsync(It.IsAny<List<Transacao>>())).ReturnsAsync(true);
+            _transacaoRepository.Setup(r => r.GetByParentTransactionId(It.IsAny<string>()))
+                .ReturnsAsync(new List<Transacao>());
         }
 
-        private Transacao CreateTestTransacao(
-            string id = "t-123",
-            string userId = "user-123",
-            TransacaoType type = TransacaoType.Despesa,
-            string titulo = "Transacao Teste",
-            decimal valor = 100.00m,
-            string categoriaId = "cat-123",
-            bool isRecurring = false,
-            int? parcelas = null,
-            int? parcelaAtual = null,
-            string? parentTransactionId = null)
+        #region Helpers
+
+        private static TransacaoDTO ToDto(Transacao s) => new()
         {
-            return new Transacao
+            Id = s.Id,
+            UserId = s.UserId,
+            Type = s.Type,
+            Titulo = s.Titulo,
+            Valor = s.Valor,
+            CategoriaId = s.CategoriaId,
+            DataMovimentacao = s.DataMovimentacao,
+            IsRecurring = s.IsRecurring,
+            RecorrenciaType = s.RecorrenciaType,
+            RecorrenciaEndDate = s.RecorrenciaEndDate,
+            Parcelas = s.Parcelas,
+            ParcelaAtual = s.ParcelaAtual,
+            ParentTransactionId = s.ParentTransactionId
+        };
+
+        private static Categoria Categoria(string id, TransacaoType type, string? userId = null, bool isDefault = true)
+            => new() { Id = id, Name = "Cat", Type = type, UserId = userId!, IsDefault = isDefault };
+
+        private static TransactionRequest Request(
+            TransacaoType type = TransacaoType.Despesa,
+            decimal amount = 100m,
+            bool recorrente = false,
+            int? parcelas = null,
+            string categoria = CategoriaId,
+            string descricao = "Notebook",
+            DateTime? data = null)
+            => new()
+            {
+                Type = type,
+                Description = descricao,
+                Amount = amount,
+                CategoryId = categoria,
+                TransactionDate = data ?? new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Unspecified),
+                IsRecurring = recorrente,
+                Parcelas = parcelas
+            };
+
+        private static Transacao Existente(
+            string id = "t-1",
+            TransacaoType type = TransacaoType.Despesa,
+            decimal valor = 100m,
+            string titulo = "Compra",
+            bool recorrente = false,
+            int? parcelas = null,
+            string? parentId = null,
+            string categoriaId = CategoriaId)
+            => new()
             {
                 Id = id,
-                UserId = userId,
+                UserId = UserId,
                 Type = type,
                 Titulo = titulo,
                 Valor = valor,
                 CategoriaId = categoriaId,
-                IsRecurring = isRecurring,
+                IsRecurring = recorrente,
                 Parcelas = parcelas,
-                ParcelaAtual = parcelaAtual,
-                ParentTransactionId = parentTransactionId,
-                DataMovimentacao = DateTime.UtcNow,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
+                ParcelaAtual = parcelas.HasValue ? 1 : null,
+                ParentTransactionId = parentId,
+                DataMovimentacao = new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc),
+                UpdatedAt = DateTime.UtcNow.AddDays(-10)
             };
-        }
 
-        private TransacaoDTO CreateTestTransacaoDTO(
-            string id = "t-123",
-            string userId = "user-123",
-            TransacaoType type = TransacaoType.Despesa,
-            string titulo = "Transacao Teste",
-            decimal valor = 100.00m,
-            string categoriaId = "cat-123",
-            bool isRecurring = false,
+        private static TransacaoDTO Dto(
+            decimal valor = 100m,
+            string titulo = "Compra",
+            bool recorrente = false,
             int? parcelas = null,
-            int? parcelaAtual = null)
-        {
-            return new TransacaoDTO
+            string categoriaId = CategoriaId,
+            DateTime? data = null)
+            => new()
             {
-                Id = id,
-                UserId = userId,
-                Type = type,
                 Titulo = titulo,
                 Valor = valor,
-                CategoriaId = categoriaId,
-                IsRecurring = isRecurring,
+                IsRecurring = recorrente,
                 Parcelas = parcelas,
-                ParcelaAtual = parcelaAtual,
-                DataMovimentacao = DateTime.UtcNow
+                CategoriaId = categoriaId,
+                DataMovimentacao = data ?? new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Unspecified)
             };
+
+        private void ExistenteNoRepositorio(Transacao t)
+            => _transacaoRepository.Setup(r => r.GetByIdAsync(t.Id, UserId)).ReturnsAsync(t);
+
+        private void VerificaErro(string mensagem)
+            => _notificador.Verify(n => n.Handle<It.IsAnyType>(mensagem), Times.AtLeastOnce);
+
+        #endregion
+
+        #region Domínio: rateio e títulos
+
+        [Theory]
+        [InlineData(100.00, 3)]
+        [InlineData(10.00, 6)]
+        [InlineData(0.05, 3)]
+        [InlineData(999.99, 7)]
+        [InlineData(100.00, 120)]
+        public void CalcularValoresParcelas_SomaSempreIgualAoTotal(double total, int parcelas)
+        {
+            var valorTotal = (decimal)total;
+            var valores = Transacao.CalcularValoresParcelas(valorTotal, parcelas);
+
+            Assert.Equal(parcelas, valores.Count);
+            Assert.Equal(valorTotal, valores.Sum());
+            Assert.All(valores, v => Assert.Equal(v, decimal.Round(v, 2)));
         }
 
-        #region GetSaldoTotalAsync Tests
+        [Fact]
+        public void CalcularValoresParcelas_CemEmTres_PrimeiraAbsorveCentavo()
+        {
+            var valores = Transacao.CalcularValoresParcelas(100m, 3);
+
+            Assert.Equal(new[] { 33.34m, 33.33m, 33.33m }, valores);
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(121)]
+        public void CalcularValoresParcelas_ForaDoLimite_Lanca(int parcelas)
+            => Assert.Throws<ArgumentOutOfRangeException>(() => Transacao.CalcularValoresParcelas(100m, parcelas));
 
         [Fact]
-        public async Task GetSaldoTotalAsync_ValidUserId_ReturnsSaldo()
+        public void FormatarTituloParcela_NaoDuplicaSufixo()
         {
-            // Arrange
-            var userId = "user-123";
-            var expectedSaldo = 1500.50m;
-            _transacaoRepository.Setup(r => r.GetSaldoTotal(userId, It.IsAny<DateTime>()))
-                .ReturnsAsync(expectedSaldo);
-
-            // Act
-            var result = await _transacaoService.GetSaldoTotalAsync(userId);
-
-            // Assert
-            Assert.Equal(expectedSaldo, result);
-            _transacaoRepository.Verify(r => r.GetSaldoTotal(userId, It.IsAny<DateTime>()), Times.Once);
+            Assert.Equal("Notebook (1/4)", Transacao.FormatarTituloParcela("Notebook (1/3)", 1, 4));
+            Assert.Equal("Notebook", Transacao.ExtrairTituloBaseParcela("Notebook (2/3)"));
         }
 
         [Fact]
-        public async Task GetSaldoTotalAsync_DatabaseException_ReturnsDefaultAndNotifies()
+        public void FormatarTituloParcela_NuncaUltrapassa255()
         {
-            // Arrange
-            var userId = "user-123";
-            var exceptionMessage = "DB connection lost";
-            _transacaoRepository.Setup(r => r.GetSaldoTotal(userId, It.IsAny<DateTime>()))
-                .ThrowsAsync(new DatabaseException(exceptionMessage));
+            var titulo = Transacao.FormatarTituloParcela(new string('a', 255), 10, 12);
 
-            _notificador.Setup(n => n.Handle<decimal>(It.IsAny<string>()))
-                .Returns(0m);
-
-            // Act
-            var result = await _transacaoService.GetSaldoTotalAsync(userId);
-
-            // Assert
-            Assert.Equal(0m, result);
-            _notificador.Verify(n => n.Handle<decimal>($"Erro no banco: {exceptionMessage}"), Times.Once);
+            Assert.True(titulo.Length <= Transacao.MaxTituloLength);
+            Assert.EndsWith(" (10/12)", titulo);
         }
 
         #endregion
 
-        #region ListTransactionsAsync Tests
+        #region Criação
 
         [Fact]
-        public async Task ListTransactionsAsync_ValidUserId_ReturnsMappedTransactions()
+        public async Task Create_DespesaParcelada_RateiaCentavosSemPerda()
         {
-            // Arrange
-            var userId = "user-123";
-            var transacoes = new List<Transacao>
-            {
-                CreateTestTransacao(id: "1", userId: userId),
-                CreateTestTransacao(id: "2", userId: userId)
-            };
-            _transacaoRepository.Setup(r => r.GetAllAsync(userId))
-                .ReturnsAsync(transacoes);
+            var result = await _service.CreateTransactionAsync(Request(recorrente: true, parcelas: 3), UserId);
 
-            // Act
-            var result = await _transacaoService.ListTransactionsAsync(userId);
-
-            // Assert
             Assert.NotNull(result);
-            Assert.Equal(2, result.Count());
-            _transacaoRepository.Verify(r => r.GetAllAsync(userId), Times.Once);
+            var todas = _adicionadas.Concat(_adicionadasEmLote).OrderBy(t => t.ParcelaAtual).ToList();
+            Assert.Equal(3, todas.Count);
+            Assert.Equal(new[] { 33.34m, 33.33m, 33.33m }, todas.Select(t => t.Valor));
+            Assert.Equal(100m, todas.Sum(t => t.Valor));
+            Assert.Equal(new[] { "Notebook (1/3)", "Notebook (2/3)", "Notebook (3/3)" }, todas.Select(t => t.Titulo));
+            Assert.All(_adicionadasEmLote, f => Assert.Equal(_adicionadas[0].Id, f.ParentTransactionId));
+            _unitOfWork.Verify(u => u.ExecuteInTransactionAsync(It.IsAny<Func<Task<TransacaoDTO>>>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
-        public async Task ListTransactionsAsync_DatabaseException_ReturnsNullAndNotifies()
+        public async Task Create_DespesaParcelada_TituloJaComSufixoNaoDuplica()
         {
-            // Arrange
-            var userId = "user-123";
-            var exceptionMessage = "Database error";
-            _transacaoRepository.Setup(r => r.GetAllAsync(userId))
-                .ThrowsAsync(new DatabaseException(exceptionMessage));
+            await _service.CreateTransactionAsync(
+                Request(recorrente: true, parcelas: 4, descricao: "Notebook (1/3)"), UserId);
 
-            // Act
-            var result = await _transacaoService.ListTransactionsAsync(userId);
+            Assert.Equal("Notebook (1/4)", _adicionadas[0].Titulo);
+        }
 
-            // Assert
+        [Fact]
+        public async Task Create_RendaRecorrente_Gera12LancamentosNaJanelaUnificada()
+        {
+            _categoriaRepository.Setup(r => r.GetByIdAsync(CategoriaId, UserId))
+                .ReturnsAsync(Categoria(CategoriaId, TransacaoType.Renda));
+
+            await _service.CreateTransactionAsync(Request(TransacaoType.Renda, recorrente: true), UserId);
+
+            var mae = _adicionadas.Single();
+            Assert.Equal(mae.DataMovimentacao.AddMonths(11), mae.RecorrenciaEndDate);
+            Assert.Equal(11, _adicionadasEmLote.Count);
+            Assert.All(_adicionadasEmLote, f =>
+            {
+                Assert.True(f.IsRecurring);
+                Assert.Equal(mae.Id, f.ParentTransactionId);
+            });
+            Assert.Equal(mae.DataMovimentacao.AddMonths(11), _adicionadasEmLote.Max(f => f.DataMovimentacao));
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(121)]
+        [InlineData(null)]
+        public async Task Create_ParcelasInvalidas_RejeitaSemPersistir(int? parcelas)
+        {
+            var result = await _service.CreateTransactionAsync(Request(recorrente: true, parcelas: parcelas), UserId);
+
             Assert.Null(result);
-            _notificador.Verify(n => n.Handle<IEnumerable<Transacao>>($"Erro no banco: {exceptionMessage}"), Times.Once);
+            _transacaoRepository.Verify(r => r.AddAsync(It.IsAny<Transacao>()), Times.Never);
+            _unitOfWork.Verify(u => u.ExecuteInTransactionAsync(It.IsAny<Func<Task<TransacaoDTO>>>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-10)]
+        public async Task Create_ValorNaoPositivo_Rejeita(double valor)
+        {
+            var result = await _service.CreateTransactionAsync(Request(amount: (decimal)valor), UserId);
+
+            Assert.Null(result);
+            _transacaoRepository.Verify(r => r.AddAsync(It.IsAny<Transacao>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Create_TituloCurtoDemais_Rejeita()
+        {
+            var result = await _service.CreateTransactionAsync(Request(descricao: " a "), UserId);
+
+            Assert.Null(result);
+            _transacaoRepository.Verify(r => r.AddAsync(It.IsAny<Transacao>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Create_CategoriaInexistente_Rejeita()
+        {
+            _categoriaRepository.Setup(r => r.GetByIdAsync("x", UserId)).ReturnsAsync((Categoria)null!);
+
+            var result = await _service.CreateTransactionAsync(Request(categoria: "x"), UserId);
+
+            Assert.Null(result);
+            VerificaErro("Categoria não encontrada!");
+            _transacaoRepository.Verify(r => r.AddAsync(It.IsAny<Transacao>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Create_CategoriaDeOutroUsuario_Rejeita()
+        {
+            _categoriaRepository.Setup(r => r.GetByIdAsync("outra", UserId))
+                .ReturnsAsync(Categoria("outra", TransacaoType.Despesa, "other-user", isDefault: false));
+
+            var result = await _service.CreateTransactionAsync(Request(categoria: "outra"), UserId);
+
+            Assert.Null(result);
+            VerificaErro("Você não tem permissão para utilizar esta categoria.");
+        }
+
+        [Fact]
+        public async Task Create_CategoriaDeTipoIncompativel_Rejeita()
+        {
+            _categoriaRepository.Setup(r => r.GetByIdAsync("renda", UserId))
+                .ReturnsAsync(Categoria("renda", TransacaoType.Renda));
+
+            var result = await _service.CreateTransactionAsync(Request(categoria: "renda"), UserId);
+
+            Assert.Null(result);
+            VerificaErro("O tipo da categoria não é compatível com o tipo da transação.");
+        }
+
+        [Fact]
+        public async Task Create_CategoriaOculta_Rejeita()
+        {
+            _categoriaRepository.Setup(r => r.IsCategoryHiddenAsync(UserId, CategoriaId)).ReturnsAsync(true);
+
+            var result = await _service.CreateTransactionAsync(Request(), UserId);
+
+            Assert.Null(result);
+            _transacaoRepository.Verify(r => r.AddAsync(It.IsAny<Transacao>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Create_DataUnspecified_PersisteComoUtcMeiaNoite()
+        {
+            await _service.CreateTransactionAsync(
+                Request(data: new DateTime(2026, 3, 10, 15, 30, 0, DateTimeKind.Unspecified)), UserId);
+
+            var salva = _adicionadas.Single();
+            Assert.Equal(DateTimeKind.Utc, salva.DataMovimentacao.Kind);
+            Assert.Equal(new DateTime(2026, 3, 10, 0, 0, 0, DateTimeKind.Utc), salva.DataMovimentacao);
+        }
+
+        [Fact]
+        public async Task Create_FalhaAoSalvarLote_NotificaErroParaRollback()
+        {
+            _transacaoRepository.Setup(r => r.AddRangeAsync(It.IsAny<List<Transacao>>())).ReturnsAsync(false);
+
+            var result = await _service.CreateTransactionAsync(Request(recorrente: true, parcelas: 3), UserId);
+
+            Assert.Null(result);
+            VerificaErro("Houve um erro ao salvar as parcelas/recorrências!");
+        }
+
+        [Fact]
+        public async Task Create_TransacaoUnica_LimpaMetadadosDeParcela()
+        {
+            await _service.CreateTransactionAsync(Request(parcelas: 5), UserId);
+
+            var salva = _adicionadas.Single();
+            Assert.Null(salva.Parcelas);
+            Assert.Null(salva.ParcelaAtual);
+            Assert.Empty(_adicionadasEmLote);
         }
 
         #endregion
 
-        #region GetTransactionAsync Tests
+        #region Atualização: principal
 
         [Fact]
-        public async Task GetTransactionAsync_ValidIdAndUser_ReturnsMappedTransaction()
+        public async Task Update_ParceladaParaUnica_ValorInalterado_RestauraTotalExato()
         {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var transacao = CreateTestTransacao(id: id, userId: userId);
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(transacao);
+            var mae = Existente(valor: 33.34m, titulo: "Notebook (1/3)", recorrente: true, parcelas: 3);
+            var filhas = new List<Transacao>
+            {
+                Existente("f2", valor: 33.33m, titulo: "Notebook (2/3)", parcelas: 3, parentId: mae.Id),
+                Existente("f3", valor: 33.33m, titulo: "Notebook (3/3)", parcelas: 3, parentId: mae.Id)
+            };
+            ExistenteNoRepositorio(mae);
+            _transacaoRepository.Setup(r => r.GetByParentTransactionId(mae.Id)).ReturnsAsync(filhas);
 
-            // Act
-            var result = await _transacaoService.GetTransactionAsync(id, userId);
+            var result = await _service.UpdateTransactionAsync(
+                mae.Id, Dto(valor: 33.34m, titulo: "Notebook (1/3)", recorrente: false), UserId);
 
-            // Assert
             Assert.NotNull(result);
-            Assert.Equal(id, result.Id);
-            Assert.Equal(userId, result.UserId);
+            Assert.Equal(100m, mae.Valor);
+            Assert.Equal("Notebook", mae.Titulo);
+            Assert.False(mae.IsRecurring);
+            Assert.Null(mae.Parcelas);
+            Assert.Null(mae.ParcelaAtual);
+            _transacaoRepository.Verify(r => r.RemoveRangeAsync(filhas), Times.Once);
+            _transacaoRepository.Verify(r => r.AddRangeAsync(It.IsAny<List<Transacao>>()), Times.Never);
         }
 
         [Fact]
-        public async Task GetTransactionAsync_NotFound_ReturnsNullAndNotifiesError()
+        public async Task Update_ParceladaParaUnica_ValorEditado_UsaValorDiretoSemMultiplicar()
         {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync((Transacao)null!);
+            var mae = Existente(valor: 33.34m, titulo: "Notebook (1/3)", recorrente: true, parcelas: 3);
+            ExistenteNoRepositorio(mae);
+            _transacaoRepository.Setup(r => r.GetByParentTransactionId(mae.Id))
+                .ReturnsAsync(new List<Transacao> { Existente("f2", valor: 33.33m, parentId: mae.Id) });
 
-            // Act
-            var result = await _transacaoService.GetTransactionAsync(id, userId);
+            await _service.UpdateTransactionAsync(
+                mae.Id, Dto(valor: 150m, titulo: "Notebook (1/3)", recorrente: false), UserId);
 
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<TransacaoDTO>("Transação não existe!"), Times.Once);
+            Assert.Equal(150m, mae.Valor);
         }
 
         [Fact]
-        public async Task GetTransactionAsync_ForbiddenUser_ReturnsNullAndNotifiesError()
+        public async Task Update_ParceladaMudaDe3Para4_ValorInalterado_ReratearTotalSemDuplicarSufixo()
         {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var transacao = CreateTestTransacao(id: id, userId: "other-user");
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(transacao);
+            var mae = Existente(valor: 33.34m, titulo: "Notebook (1/3)", recorrente: true, parcelas: 3);
+            ExistenteNoRepositorio(mae);
+            _transacaoRepository.Setup(r => r.GetByParentTransactionId(mae.Id)).ReturnsAsync(new List<Transacao>
+            {
+                Existente("f2", valor: 33.33m, parentId: mae.Id),
+                Existente("f3", valor: 33.33m, parentId: mae.Id)
+            });
 
-            // Act
-            var result = await _transacaoService.GetTransactionAsync(id, userId);
+            await _service.UpdateTransactionAsync(
+                mae.Id, Dto(valor: 33.34m, titulo: "Notebook (1/3)", recorrente: true, parcelas: 4), UserId);
 
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<TransacaoDTO>("Você não tem permissão para ver essa Transação!"), Times.Once);
+            Assert.Equal(25m, mae.Valor);
+            Assert.Equal("Notebook (1/4)", mae.Titulo);
+            Assert.Equal(4, mae.Parcelas);
+            Assert.Equal(3, _adicionadasEmLote.Count);
+            Assert.Equal(100m, mae.Valor + _adicionadasEmLote.Sum(f => f.Valor));
+            Assert.Equal(new[] { "Notebook (2/4)", "Notebook (3/4)", "Notebook (4/4)" },
+                _adicionadasEmLote.Select(f => f.Titulo));
         }
 
         [Fact]
-        public async Task GetTransactionAsync_DatabaseException_ReturnsNullAndNotifiesError()
+        public async Task Update_UnicaParaRendaRecorrente_Gera12LancamentosEAtualizaUpdatedAt()
         {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var exceptionMessage = "Fatal database error";
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ThrowsAsync(new DatabaseException(exceptionMessage));
+            var unica = Existente(type: TransacaoType.Renda, titulo: "Salario");
+            ExistenteNoRepositorio(unica);
+            _categoriaRepository.Setup(r => r.GetByIdAsync(CategoriaId, UserId))
+                .ReturnsAsync(Categoria(CategoriaId, TransacaoType.Renda));
+            var antes = unica.UpdatedAt;
 
-            // Act
-            var result = await _transacaoService.GetTransactionAsync(id, userId);
+            await _service.UpdateTransactionAsync(unica.Id, Dto(titulo: "Salario", recorrente: true), UserId);
 
-            // Assert
+            Assert.True(unica.IsRecurring);
+            Assert.Equal(unica.DataMovimentacao.AddMonths(11), unica.RecorrenciaEndDate);
+            Assert.Equal(11, _adicionadasEmLote.Count);
+            Assert.True(unica.UpdatedAt > antes);
+        }
+
+        [Fact]
+        public async Task Update_Data_PersisteComoUtc()
+        {
+            var unica = Existente();
+            ExistenteNoRepositorio(unica);
+
+            await _service.UpdateTransactionAsync(
+                unica.Id, Dto(data: new DateTime(2026, 5, 20, 10, 0, 0, DateTimeKind.Unspecified)), UserId);
+
+            Assert.Equal(new DateTime(2026, 5, 20, 0, 0, 0, DateTimeKind.Utc), unica.DataMovimentacao);
+            Assert.Equal(DateTimeKind.Utc, unica.DataMovimentacao.Kind);
+        }
+
+        [Fact]
+        public async Task Update_TrocaParaCategoriaOculta_Rejeita()
+        {
+            var unica = Existente();
+            ExistenteNoRepositorio(unica);
+            _categoriaRepository.Setup(r => r.GetByIdAsync("oculta", UserId))
+                .ReturnsAsync(Categoria("oculta", TransacaoType.Despesa));
+            _categoriaRepository.Setup(r => r.IsCategoryHiddenAsync(UserId, "oculta")).ReturnsAsync(true);
+
+            var result = await _service.UpdateTransactionAsync(unica.Id, Dto(categoriaId: "oculta"), UserId);
+
             Assert.Null(result);
-            _notificador.Verify(n => n.Handle<Transacao>($"Erro no banco: {exceptionMessage}"), Times.Once);
-            _notificador.Verify(n => n.Handle<TransacaoDTO>("Transação não existe!"), Times.Once);
+            _transacaoRepository.Verify(r => r.UpdateAsync(It.IsAny<Transacao>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Update_MantemMesmaCategoriaOculta_Permite()
+        {
+            var unica = Existente();
+            ExistenteNoRepositorio(unica);
+            _categoriaRepository.Setup(r => r.IsCategoryHiddenAsync(UserId, CategoriaId)).ReturnsAsync(true);
+
+            var result = await _service.UpdateTransactionAsync(unica.Id, Dto(titulo: "Novo titulo"), UserId);
+
+            Assert.NotNull(result);
+            Assert.Equal("Novo titulo", unica.Titulo);
+        }
+
+        [Fact]
+        public async Task Update_NaoEncontrada_Notifica()
+        {
+            _transacaoRepository.Setup(r => r.GetByIdAsync("x", UserId)).ReturnsAsync((Transacao)null!);
+
+            var result = await _service.UpdateTransactionAsync("x", Dto(), UserId);
+
+            Assert.Null(result);
+            VerificaErro("Transação não encontrada!");
         }
 
         #endregion
 
-        #region CreateTransactionAsync Tests
+        #region Atualização: filhas
 
         [Fact]
-        public async Task CreateTransactionAsync_SimpleTransaction_SavesAndReturnsTransaction()
+        public async Task Update_FilhaDeDespesa_EdicaoIndividualNaoGeraNetas()
         {
-            // Arrange
-            var userId = "user-123";
-            var request = new TransactionRequest
-            {
-                Type = TransacaoType.Despesa,
-                Description = "Compra simples",
-                Amount = 50.00m,
-                CategoryId = "cat-1",
-                TransactionDate = DateTime.UtcNow,
-                IsRecurring = false
-            };
+            var filha = Existente("f2", valor: 33.33m, titulo: "Notebook (2/3)", parcelas: 3, parentId: "mae");
+            ExistenteNoRepositorio(filha);
+            var antes = filha.UpdatedAt;
 
-            _transacaoRepository.Setup(r => r.AddAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(true);
+            var result = await _service.UpdateTransactionAsync(
+                filha.Id, Dto(valor: 40m, titulo: "Notebook (2/3) ajustado", recorrente: false), UserId);
 
-            // Act
-            var result = await _transacaoService.CreateTransactionAsync(request, userId);
-
-            // Assert
             Assert.NotNull(result);
-            Assert.Equal("Compra simples", result.Titulo);
-            Assert.Equal(50.00m, result.Valor);
-            _transacaoRepository.Verify(r => r.AddAsync(It.Is<Transacao>(t => t.UserId == userId && !t.IsRecurring)), Times.Once);
+            Assert.Equal(40m, filha.Valor);
+            Assert.Equal("mae", filha.ParentTransactionId);
+            Assert.True(filha.UpdatedAt > antes);
+            _transacaoRepository.Verify(r => r.AddRangeAsync(It.IsAny<List<Transacao>>()), Times.Never);
+            _transacaoRepository.Verify(r => r.RemoveRangeAsync(It.IsAny<List<Transacao>>()), Times.Never);
         }
 
         [Fact]
-        public async Task CreateTransactionAsync_SaveFails_ReturnsNullAndNotifiesError()
+        public async Task Update_FilhaDeDespesa_TentaParcelar_Rejeita()
         {
-            // Arrange
-            var userId = "user-123";
-            var request = new TransactionRequest
-            {
-                Type = TransacaoType.Despesa,
-                Description = "Compra simples",
-                Amount = 50.00m,
-                CategoryId = "cat-1",
-                TransactionDate = DateTime.UtcNow,
-                IsRecurring = false
-            };
+            var filha = Existente("f2", titulo: "Notebook (2/3)", parcelas: 3, parentId: "mae");
+            ExistenteNoRepositorio(filha);
 
-            _transacaoRepository.Setup(r => r.AddAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(false);
+            var result = await _service.UpdateTransactionAsync(
+                filha.Id, Dto(recorrente: true, parcelas: 4), UserId);
 
-            // Act
-            var result = await _transacaoService.CreateTransactionAsync(request, userId);
-
-            // Assert
             Assert.Null(result);
-            _notificador.Verify(n => n.Handle<TransacaoDTO>("Falha ao salvar transação!"), Times.Once);
+            VerificaErro("Não é permitido alterar o parcelamento a partir de uma parcela filha. Edite a primeira parcela.");
+            _transacaoRepository.Verify(r => r.UpdateAsync(It.IsAny<Transacao>()), Times.Never);
+            _transacaoRepository.Verify(r => r.AddRangeAsync(It.IsAny<List<Transacao>>()), Times.Never);
         }
 
         [Fact]
-        public async Task CreateTransactionAsync_RecurringRenda_GeneratesRecurrencesAndReturnsTransaction()
+        public async Task Update_FilhaDeRenda_TentaDesfazerRecorrencia_Rejeita()
         {
-            // Arrange
-            var userId = "user-123";
-            var request = new TransactionRequest
-            {
-                Type = TransacaoType.Renda,
-                Description = "Salário Recorrente",
-                Amount = 3000.00m,
-                CategoryId = "cat-salary",
-                TransactionDate = DateTime.UtcNow,
-                IsRecurring = true
-            };
+            var filha = Existente("f2", type: TransacaoType.Renda, recorrente: true, parentId: "mae");
+            ExistenteNoRepositorio(filha);
 
-            _transacaoRepository.Setup(r => r.AddAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(true);
+            var result = await _service.UpdateTransactionAsync(filha.Id, Dto(recorrente: false), UserId);
 
-            _transacaoRepository.Setup(r => r.AddRangeAsync(It.IsAny<List<Transacao>>()))
-                .ReturnsAsync(true);
+            Assert.Null(result);
+            VerificaErro("Não é permitido alterar a recorrência a partir de um lançamento filho. Edite a transação principal.");
+        }
 
-            // Act
-            var result = await _transacaoService.CreateTransactionAsync(request, userId);
+        [Fact]
+        public async Task Update_FilhaDeRendaRecorrente_EdicaoIndividual_NaoGeraNetas()
+        {
+            var filha = Existente("f2", type: TransacaoType.Renda, recorrente: true, parentId: "mae");
+            ExistenteNoRepositorio(filha);
+            _categoriaRepository.Setup(r => r.GetByIdAsync(CategoriaId, UserId))
+                .ReturnsAsync(Categoria(CategoriaId, TransacaoType.Renda));
 
-            // Assert
+            var result = await _service.UpdateTransactionAsync(
+                filha.Id, Dto(valor: 7m, recorrente: true), UserId);
+
             Assert.NotNull(result);
-            Assert.Equal(RecorrenciaType.Mensalmente, result.RecorrenciaType);
-            Assert.NotNull(result.RecorrenciaEndDate);
-
-            _transacaoRepository.Verify(r => r.AddAsync(It.Is<Transacao>(t => t.IsRecurring && t.Type == TransacaoType.Renda)), Times.Once);
-            _transacaoRepository.Verify(r => r.AddRangeAsync(It.Is<List<Transacao>>(list => list.Count == 11)), Times.Once);
-        }
-
-        [Fact]
-        public async Task CreateTransactionAsync_RecurringRendaAddRangeFails_ReturnsNullAndNotifiesError()
-        {
-            // Arrange
-            var userId = "user-123";
-            var request = new TransactionRequest
-            {
-                Type = TransacaoType.Renda,
-                Description = "Salário Recorrente",
-                Amount = 3000.00m,
-                CategoryId = "cat-salary",
-                TransactionDate = DateTime.UtcNow,
-                IsRecurring = true
-            };
-
-            _transacaoRepository.Setup(r => r.AddAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(true);
-
-            _transacaoRepository.Setup(r => r.AddRangeAsync(It.IsAny<List<Transacao>>()))
-                .ReturnsAsync(false);
-
-            // Act
-            var result = await _transacaoService.CreateTransactionAsync(request, userId);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<bool>("Houve um erro ao salvar as recorrências!"), Times.Once);
-        }
-
-        [Fact]
-        public async Task CreateTransactionAsync_RecurringDespesaInvalidParcelas_ReturnsNullAndNotifiesError()
-        {
-            // Arrange
-            var userId = "user-123";
-            var request = new TransactionRequest
-            {
-                Type = TransacaoType.Despesa,
-                Description = "Celular parcelado",
-                Amount = 1500.00m,
-                CategoryId = "cat-tech",
-                TransactionDate = DateTime.UtcNow,
-                IsRecurring = true,
-                Parcelas = 1 // Inválido: recorrente despesa precisa de pelo menos 2 parcelas
-            };
-
-            _transacaoRepository.Setup(r => r.AddAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(true);
-
-            // Act
-            var result = await _transacaoService.CreateTransactionAsync(request, userId);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<bool>("Parcelas deve ser no mínimo 2"), Times.Once);
-        }
-
-        [Fact]
-        public async Task CreateTransactionAsync_RecurringDespesa_GeneratesParcelsSuccessfully()
-        {
-            // Arrange
-            var userId = "user-123";
-            var request = new TransactionRequest
-            {
-                Type = TransacaoType.Despesa,
-                Description = "Notebook",
-                Amount = 3000.00m,
-                CategoryId = "cat-tech",
-                TransactionDate = DateTime.UtcNow,
-                IsRecurring = true,
-                Parcelas = 3
-            };
-
-            _transacaoRepository.Setup(r => r.AddAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(true);
-
-            _transacaoRepository.Setup(r => r.UpdateAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(true);
-
-            _transacaoRepository.Setup(r => r.AddRangeAsync(It.IsAny<List<Transacao>>()))
-                .ReturnsAsync(true);
-
-            // Act
-            var result = await _transacaoService.CreateTransactionAsync(request, userId);
-
-            // Assert
-            Assert.NotNull(result);
-            // Notebook (1/3) should have value 1000.00
-            Assert.Equal("Notebook (1/3)", result.Titulo);
-            Assert.Equal(1000.00m, result.Valor);
-
-            _transacaoRepository.Verify(r => r.AddAsync(It.IsAny<Transacao>()), Times.Once);
-            _transacaoRepository.Verify(r => r.UpdateAsync(It.Is<Transacao>(t => t.Valor == 1000.00m && t.Titulo == "Notebook (1/3)")), Times.Once);
-            _transacaoRepository.Verify(r => r.AddRangeAsync(It.Is<List<Transacao>>(list => list.Count == 2 && list[0].Valor == 1000.00m)), Times.Once);
-        }
-
-        [Fact]
-        public async Task CreateTransactionAsync_RecurringDespesaUpdateBaseFails_ReturnsNullAndNotifiesError()
-        {
-            // Arrange
-            var userId = "user-123";
-            var request = new TransactionRequest
-            {
-                Type = TransacaoType.Despesa,
-                Description = "Notebook",
-                Amount = 3000.00m,
-                CategoryId = "cat-tech",
-                TransactionDate = DateTime.UtcNow,
-                IsRecurring = true,
-                Parcelas = 3
-            };
-
-            _transacaoRepository.Setup(r => r.AddAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(true);
-
-            _transacaoRepository.Setup(r => r.UpdateAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(false);
-
-            // Act
-            var result = await _transacaoService.CreateTransactionAsync(request, userId);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<bool>("Houve um erro ao atualizar o a parcela base"), Times.Once);
-        }
-
-        [Fact]
-        public async Task CreateTransactionAsync_RecurringDespesaAddRangeFails_ReturnsNullAndNotifiesError()
-        {
-            // Arrange
-            var userId = "user-123";
-            var request = new TransactionRequest
-            {
-                Type = TransacaoType.Despesa,
-                Description = "Notebook",
-                Amount = 3000.00m,
-                CategoryId = "cat-tech",
-                TransactionDate = DateTime.UtcNow,
-                IsRecurring = true,
-                Parcelas = 3
-            };
-
-            _transacaoRepository.Setup(r => r.AddAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(true);
-
-            _transacaoRepository.Setup(r => r.UpdateAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(true);
-
-            _transacaoRepository.Setup(r => r.AddRangeAsync(It.IsAny<List<Transacao>>()))
-                .ReturnsAsync(false);
-
-            // Act
-            var result = await _transacaoService.CreateTransactionAsync(request, userId);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<bool>("Houve um erro ao salvar as parcelas"), Times.Once);
-        }
-
-        [Fact]
-        public async Task CreateTransactionAsync_DatabaseException_ReturnsNullAndNotifies()
-        {
-            // Arrange
-            var userId = "user-123";
-            var request = new TransactionRequest
-            {
-                Type = TransacaoType.Despesa,
-                Description = "Compra simples",
-                Amount = 50.00m,
-                CategoryId = "cat-1",
-                TransactionDate = DateTime.UtcNow,
-                IsRecurring = false
-            };
-
-            _transacaoRepository.Setup(r => r.AddAsync(It.IsAny<Transacao>()))
-                .ThrowsAsync(new DatabaseException("Crash"));
-
-            // Act
-            var result = await _transacaoService.CreateTransactionAsync(request, userId);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<bool>("Erro no banco: Crash"), Times.Once);
-            _notificador.Verify(n => n.Handle<TransacaoDTO>("Falha ao salvar transação!"), Times.Once);
+            Assert.Equal(7m, filha.Valor);
+            _transacaoRepository.Verify(r => r.AddRangeAsync(It.IsAny<List<Transacao>>()), Times.Never);
         }
 
         #endregion
 
-        #region UpdateTransactionAsync Tests
+        #region Exclusão
 
         [Fact]
-        public async Task UpdateTransactionAsync_NotFound_ReturnsNullAndNotifiesError()
+        public async Task Delete_Mae_RemoveFilhasEMaeNoMesmoEscopoTransacional()
         {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var dto = CreateTestTransacaoDTO(id: id, userId: userId);
+            var mae = Existente(recorrente: true, parcelas: 3);
+            var filhas = new List<Transacao> { Existente("f2", parentId: mae.Id), Existente("f3", parentId: mae.Id) };
+            ExistenteNoRepositorio(mae);
+            _transacaoRepository.Setup(r => r.GetByParentTransactionId(mae.Id)).ReturnsAsync(filhas);
 
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync((Transacao)null!);
+            var ok = await _service.DeleteTransactionAsync(mae.Id, UserId);
 
-            // Act
-            var result = await _transacaoService.UpdateTransactionAsync(id, dto, userId);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<TransacaoDTO>("Transação não encontrada!"), Times.Once);
+            Assert.True(ok);
+            _transacaoRepository.Verify(r => r.RemoveRangeAsync(filhas), Times.Once);
+            _transacaoRepository.Verify(r => r.DeleteAsync(mae), Times.Once);
+            _unitOfWork.Verify(u => u.ExecuteInTransactionAsync(It.IsAny<Func<Task<bool>>>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
-        public async Task UpdateTransactionAsync_ForbiddenUser_ReturnsNullAndNotifiesError()
+        public async Task Delete_ParcelaFilhaDeDespesa_Bloqueia()
         {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var dto = CreateTestTransacaoDTO(id: id, userId: userId);
-            var existente = CreateTestTransacao(id: id, userId: "different-user");
+            var filha = Existente("f2", parcelas: 3, parentId: "mae");
+            ExistenteNoRepositorio(filha);
 
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
+            var ok = await _service.DeleteTransactionAsync(filha.Id, UserId);
 
-            // Act
-            var result = await _transacaoService.UpdateTransactionAsync(id, dto, userId);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<TransacaoDTO>("Você não tem permissão para atualizar essa transação!"), Times.Once);
+            Assert.False(ok);
+            _transacaoRepository.Verify(r => r.DeleteAsync(It.IsAny<Transacao>()), Times.Never);
         }
 
         [Fact]
-        public async Task UpdateTransactionAsync_SimpleTransaction_UpdatesAndReturnsMapped()
+        public async Task Delete_FilhaDeRendaRecorrente_RemoveSomenteAOcorrencia()
         {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var existente = CreateTestTransacao(id: id, userId: userId, isRecurring: false, valor: 100m, titulo: "Original");
-            var dto = CreateTestTransacaoDTO(id: id, userId: userId, isRecurring: false, valor: 150m, titulo: "Updated");
+            var filha = Existente("f2", type: TransacaoType.Renda, recorrente: true, parentId: "mae");
+            ExistenteNoRepositorio(filha);
 
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
+            var ok = await _service.DeleteTransactionAsync(filha.Id, UserId);
 
-            _transacaoRepository.Setup(r => r.UpdateAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(true);
-
-            // Act
-            var result = await _transacaoService.UpdateTransactionAsync(id, dto, userId);
-
-            // Assert
-            Assert.NotNull(result);
-            Assert.Equal("Updated", result.Titulo);
-            Assert.Equal(150m, result.Valor);
-            _transacaoRepository.Verify(r => r.UpdateAsync(It.Is<Transacao>(t => t.Id == id && t.Titulo == "Updated" && t.Valor == 150m)), Times.Once);
+            Assert.True(ok);
+            _transacaoRepository.Verify(r => r.DeleteAsync(filha), Times.Once);
+            _transacaoRepository.Verify(r => r.RemoveRangeAsync(It.IsAny<List<Transacao>>()), Times.Never);
         }
 
         [Fact]
-        public async Task UpdateTransactionAsync_SimpleTransactionUpdateFails_ReturnsNullAndNotifiesError()
+        public async Task Delete_OutroUsuario_Notifica()
         {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var existente = CreateTestTransacao(id: id, userId: userId, isRecurring: false);
-            var dto = CreateTestTransacaoDTO(id: id, userId: userId, isRecurring: false);
+            var t = Existente();
+            t.UserId = "other";
+            ExistenteNoRepositorio(t);
 
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
+            var ok = await _service.DeleteTransactionAsync(t.Id, UserId);
 
-            _transacaoRepository.Setup(r => r.UpdateAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(false);
-
-            // Act
-            var result = await _transacaoService.UpdateTransactionAsync(id, dto, userId);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<TransacaoDTO>("Falha ao atualizar transação!"), Times.Once);
-        }
-
-        [Fact]
-        public async Task UpdateTransactionAsync_TransitionRecurringToSingle_RemovesChildrenUpdatesParent()
-        {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            // A Despesa was originally recurring with 3 parcels, value 10.00 each
-            var existente = CreateTestTransacao(id: id, userId: userId, type: TransacaoType.Despesa, isRecurring: true, valor: 10.00m, parcelas: 3);
-            var dto = CreateTestTransacaoDTO(id: id, userId: userId, isRecurring: false, valor: 10.00m); // Changing to not recurring
-
-            var children = new List<Transacao> { CreateTestTransacao(id: "child-1"), CreateTestTransacao(id: "child-2") };
-
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
-
-            _transacaoRepository.Setup(r => r.GetByParentTransactionId(id))
-                .ReturnsAsync(children);
-
-            _transacaoRepository.Setup(r => r.RemoveRangeAsync(children))
-                .ReturnsAsync(true);
-
-            _transacaoRepository.Setup(r => r.UpdateAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(true);
-
-            // Act
-            var result = await _transacaoService.UpdateTransactionAsync(id, dto, userId);
-
-            // Assert
-            Assert.NotNull(result);
-            Assert.False(result.IsRecurring);
-            // It should multiply the single value back: 10.00 * 3 = 30.00
-            Assert.Equal(30.00m, result.Valor);
-
-            _transacaoRepository.Verify(r => r.RemoveRangeAsync(children), Times.Once);
-            _transacaoRepository.Verify(r => r.UpdateAsync(It.Is<Transacao>(t => !t.IsRecurring && t.Valor == 30.00m)), Times.Once);
-        }
-
-        [Fact]
-        public async Task UpdateTransactionAsync_TransitionRecurringToSingleRemoverFails_ReturnsNullAndNotifiesError()
-        {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var existente = CreateTestTransacao(id: id, userId: userId, isRecurring: true);
-            var dto = CreateTestTransacaoDTO(id: id, userId: userId, isRecurring: false);
-
-            var children = new List<Transacao> { CreateTestTransacao(id: "child-1") };
-
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
-
-            _transacaoRepository.Setup(r => r.GetByParentTransactionId(id))
-                .ReturnsAsync(children);
-
-            _transacaoRepository.Setup(r => r.RemoveRangeAsync(children))
-                .ReturnsAsync(false);
-
-            // Act
-            var result = await _transacaoService.UpdateTransactionAsync(id, dto, userId);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<TransacaoDTO>("Houve um erro excluindo as parcelas/recorrências"), Times.Once);
-        }
-
-        [Fact]
-        public async Task UpdateTransactionAsync_TransitionRecurringToSingleUpdateFails_ReturnsNullAndNotifiesError()
-        {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var existente = CreateTestTransacao(id: id, userId: userId, isRecurring: true);
-            var dto = CreateTestTransacaoDTO(id: id, userId: userId, isRecurring: false);
-
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
-
-            _transacaoRepository.Setup(r => r.GetByParentTransactionId(id))
-                .ReturnsAsync(new List<Transacao>()); // No children to delete
-
-            _transacaoRepository.Setup(r => r.UpdateAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(false);
-
-            // Act
-            var result = await _transacaoService.UpdateTransactionAsync(id, dto, userId);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<TransacaoDTO>("Houve um erro ao atualizar a transação!"), Times.Once);
-        }
-
-        [Fact]
-        public async Task UpdateTransactionAsync_TransitionSingleToRecurringRenda_UpdatesBaseGeneratesRecurrences()
-        {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var existente = CreateTestTransacao(id: id, userId: userId, type: TransacaoType.Renda, isRecurring: false, valor: 1000m);
-            var dto = CreateTestTransacaoDTO(id: id, userId: userId, type: TransacaoType.Renda, isRecurring: true, valor: 1000m);
-
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
-
-            _transacaoRepository.Setup(r => r.UpdateAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(true);
-
-            _transacaoRepository.Setup(r => r.AddRangeAsync(It.IsAny<List<Transacao>>()))
-                .ReturnsAsync(true);
-
-            // Act
-            var result = await _transacaoService.UpdateTransactionAsync(id, dto, userId);
-
-            // Assert
-            Assert.NotNull(result);
-            Assert.True(result.IsRecurring);
-            _transacaoRepository.Verify(r => r.UpdateAsync(It.Is<Transacao>(t => t.IsRecurring && t.RecorrenciaType == RecorrenciaType.Mensalmente)), Times.Once);
-            _transacaoRepository.Verify(r => r.AddRangeAsync(It.Is<List<Transacao>>(list => list.Count == 12)), Times.Once);
-        }
-
-        [Fact]
-        public async Task UpdateTransactionAsync_TransitionSingleToRecurringDespesa_UpdatesBaseGeneratesParcels()
-        {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var existente = CreateTestTransacao(id: id, userId: userId, type: TransacaoType.Despesa, isRecurring: false, valor: 300m, parcelas: 3);
-            var dto = CreateTestTransacaoDTO(id: id, userId: userId, type: TransacaoType.Despesa, isRecurring: true, valor: 300m, parcelas: 3);
-
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
-
-            _transacaoRepository.Setup(r => r.UpdateAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(true);
-
-            _transacaoRepository.Setup(r => r.AddRangeAsync(It.IsAny<List<Transacao>>()))
-                .ReturnsAsync(true);
-
-            // Act
-            var result = await _transacaoService.UpdateTransactionAsync(id, dto, userId);
-
-            // Assert
-            Assert.NotNull(result);
-            Assert.True(result.IsRecurring);
-            Assert.Equal(100.00m, result.Valor); // Divides valor by 3
-
-            // Verify both updates: TransformaEmRecorrente saves the transition, GerarParcelas updates the parcel description and amount
-            _transacaoRepository.Verify(r => r.UpdateAsync(It.IsAny<Transacao>()), Times.Exactly(2));
-            _transacaoRepository.Verify(r => r.AddRangeAsync(It.Is<List<Transacao>>(l => l.Count == 2 && l[0].Valor == 100.00m)), Times.Once);
-        }
-
-        [Fact]
-        public async Task UpdateTransactionAsync_TransitionSingleToRecurringGerarFails_ReturnsNull()
-        {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var existente = CreateTestTransacao(id: id, userId: userId, type: TransacaoType.Renda, isRecurring: false);
-            var dto = CreateTestTransacaoDTO(id: id, userId: userId, type: TransacaoType.Renda, isRecurring: true);
-
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
-
-            _transacaoRepository.Setup(r => r.UpdateAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(true);
-
-            _transacaoRepository.Setup(r => r.AddRangeAsync(It.IsAny<List<Transacao>>()))
-                .ReturnsAsync(false); // Fails generating recurrence
-
-            // Act
-            var result = await _transacaoService.UpdateTransactionAsync(id, dto, userId);
-
-            // Assert
-            Assert.Null(result);
-        }
-
-        [Fact]
-        public async Task UpdateTransactionAsync_TransitionSingleToRecurringUpdateFails_ReturnsNullAndNotifiesError()
-        {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var existente = CreateTestTransacao(id: id, userId: userId, isRecurring: false);
-            var dto = CreateTestTransacaoDTO(id: id, userId: userId, isRecurring: true);
-
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
-
-            _transacaoRepository.Setup(r => r.UpdateAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(false); // First update fails
-
-            // Act
-            var result = await _transacaoService.UpdateTransactionAsync(id, dto, userId);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<TransacaoDTO>("Houve um erro ao atualizar a transação!"), Times.Once);
-        }
-
-        [Fact]
-        public async Task UpdateTransactionAsync_UpdateRecurringRenda_UpdatesBaseRemovesOldGeneratesNew()
-        {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var existente = CreateTestTransacao(id: id, userId: userId, type: TransacaoType.Renda, isRecurring: true);
-            var dto = CreateTestTransacaoDTO(id: id, userId: userId, type: TransacaoType.Renda, isRecurring: true);
-
-            var oldChildren = new List<Transacao> { CreateTestTransacao(id: "old-child") };
-
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
-
-            _transacaoRepository.Setup(r => r.UpdateAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(true);
-
-            _transacaoRepository.Setup(r => r.GetByParentTransactionId(id))
-                .ReturnsAsync(oldChildren);
-
-            _transacaoRepository.Setup(r => r.RemoveRangeAsync(oldChildren))
-                .ReturnsAsync(true);
-
-            _transacaoRepository.Setup(r => r.AddRangeAsync(It.IsAny<List<Transacao>>()))
-                .ReturnsAsync(true);
-
-            // Act
-            var result = await _transacaoService.UpdateTransactionAsync(id, dto, userId);
-
-            // Assert
-            Assert.NotNull(result);
-            _transacaoRepository.Verify(r => r.UpdateAsync(It.IsAny<Transacao>()), Times.Once);
-            _transacaoRepository.Verify(r => r.RemoveRangeAsync(oldChildren), Times.Once);
-            _transacaoRepository.Verify(r => r.AddRangeAsync(It.IsAny<List<Transacao>>()), Times.Once);
-        }
-
-        [Fact]
-        public async Task UpdateTransactionAsync_UpdateRecurringUpdateBaseFails_ReturnsNullAndNotifiesError()
-        {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var existente = CreateTestTransacao(id: id, userId: userId, isRecurring: true);
-            var dto = CreateTestTransacaoDTO(id: id, userId: userId, isRecurring: true);
-
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
-
-            _transacaoRepository.Setup(r => r.UpdateAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(false); // Base update fails
-
-            // Act
-            var result = await _transacaoService.UpdateTransactionAsync(id, dto, userId);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<bool>("Falha ao atualizar base!"), Times.Once);
-        }
-
-        [Fact]
-        public async Task UpdateTransactionAsync_UpdateRecurringRemoveFails_ReturnsNullAndNotifiesError()
-        {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var existente = CreateTestTransacao(id: id, userId: userId, isRecurring: true);
-            var dto = CreateTestTransacaoDTO(id: id, userId: userId, isRecurring: true);
-
-            var oldChildren = new List<Transacao> { CreateTestTransacao(id: "old-child") };
-
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
-
-            _transacaoRepository.Setup(r => r.UpdateAsync(It.IsAny<Transacao>()))
-                .ReturnsAsync(true);
-
-            _transacaoRepository.Setup(r => r.GetByParentTransactionId(id))
-                .ReturnsAsync(oldChildren);
-
-            _transacaoRepository.Setup(r => r.RemoveRangeAsync(oldChildren))
-                .ReturnsAsync(false); // Remove fails
-
-            // Act
-            var result = await _transacaoService.UpdateTransactionAsync(id, dto, userId);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<bool>("Falha ao remover recorrências!"), Times.Once);
-        }
-
-        [Fact]
-        public async Task UpdateTransactionAsync_DatabaseException_ReturnsNullAndNotifies()
-        {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var dto = CreateTestTransacaoDTO(id: id, userId: userId);
-
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ThrowsAsync(new DatabaseException("Crash"));
-
-            // Act
-            var result = await _transacaoService.UpdateTransactionAsync(id, dto, userId);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<Transacao>("Erro no banco: Crash"), Times.Once);
-            _notificador.Verify(n => n.Handle<TransacaoDTO>("Transação não encontrada!"), Times.Once);
+            Assert.False(ok);
+            _transacaoRepository.Verify(r => r.DeleteAsync(It.IsAny<Transacao>()), Times.Never);
         }
 
         #endregion
 
-        #region DeleteTransactionAsync Tests
+        #region Consultas e datas UTC (#13)
 
         [Fact]
-        public async Task DeleteTransactionAsync_NotFound_ReturnsFalseAndNotifiesError()
+        public async Task ListByPeriod_UsaLimitesUtcIndependentesDoFusoLocal()
         {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync((Transacao)null!);
+            DateTime? inicio = null, fim = null;
+            _transacaoRepository.Setup(r => r.GetByPeriodAsync(UserId, It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+                .Callback<string, DateTime, DateTime>((_, s, e) => { inicio = s; fim = e; })
+                .ReturnsAsync(new List<Transacao>());
 
-            // Act
-            var result = await _transacaoService.DeleteTransactionAsync(id, userId);
+            await _service.ListTransactionsByPeriodAsync(
+                UserId,
+                new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Unspecified),
+                new DateTime(2026, 12, 31, 0, 0, 0, DateTimeKind.Unspecified));
 
-            // Assert
-            Assert.False(result);
-            _notificador.Verify(n => n.Handle<bool>("Transação não encontrada!"), Times.Once);
+            Assert.Equal(new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), inicio);
+            Assert.Equal(DateTimeKind.Utc, inicio!.Value.Kind);
+            Assert.Equal(new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddTicks(-1), fim);
+            Assert.Equal(DateTimeKind.Utc, fim!.Value.Kind);
         }
 
         [Fact]
-        public async Task DeleteTransactionAsync_ForbiddenUser_ReturnsFalseAndNotifiesError()
+        public async Task GetValuesByMonth_UsaLimitesUtc()
         {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var existente = CreateTestTransacao(id: id, userId: "other-user");
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
+            DateTime? inicio = null, fim = null;
+            _transacaoRepository.Setup(r => r.GetValuesByMonth(UserId, It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+                .Callback<string, DateTime, DateTime>((_, s, e) => { inicio = s; fim = e; })
+                .ReturnsAsync(new List<SaldoMensalDTO>());
 
-            // Act
-            var result = await _transacaoService.DeleteTransactionAsync(id, userId);
+            await _service.GetValuesByMonth(
+                UserId,
+                new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Unspecified),
+                new DateTime(2026, 12, 31, 0, 0, 0, DateTimeKind.Unspecified));
 
-            // Assert
-            Assert.False(result);
-            _notificador.Verify(n => n.Handle<bool>("Você não tem permissão para excluir essa transação!"), Times.Once);
+            Assert.Equal(DateTimeKind.Utc, inicio!.Value.Kind);
+            Assert.Equal(DateTimeKind.Utc, fim!.Value.Kind);
+            Assert.Equal(new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), inicio);
         }
 
         [Fact]
-        public async Task DeleteTransactionAsync_SimpleTransaction_DeletesParent()
+        public async Task GetSaldoTotal_UsaInicioDoProximoMesEmUtc()
         {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var existente = CreateTestTransacao(id: id, userId: userId, isRecurring: false);
+            DateTime? limite = null;
+            _transacaoRepository.Setup(r => r.GetSaldoTotal(UserId, It.IsAny<DateTime>()))
+                .Callback<string, DateTime>((_, d) => limite = d)
+                .ReturnsAsync(10m);
 
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
+            var saldo = await _service.GetSaldoTotalAsync(UserId);
 
-            _transacaoRepository.Setup(r => r.DeleteAsync(existente))
-                .ReturnsAsync(true);
-
-            // Act
-            var result = await _transacaoService.DeleteTransactionAsync(id, userId);
-
-            // Assert
-            Assert.True(result);
-            _transacaoRepository.Verify(r => r.DeleteAsync(existente), Times.Once);
+            Assert.Equal(10m, saldo);
+            Assert.Equal(DateTimeKind.Utc, limite!.Value.Kind);
+            Assert.Equal(1, limite.Value.Day);
         }
 
         [Fact]
-        public async Task DeleteTransactionAsync_SimpleTransactionDeleteFails_ReturnsFalseAndNotifies()
+        public async Task ListByPeriod_DatasNulas_Notifica()
         {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var existente = CreateTestTransacao(id: id, userId: userId, isRecurring: false);
+            var result = await _service.ListTransactionsByPeriodAsync(UserId, null, DateTime.UtcNow);
 
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
-
-            _transacaoRepository.Setup(r => r.DeleteAsync(existente))
-                .ReturnsAsync(false);
-
-            // Act
-            var result = await _transacaoService.DeleteTransactionAsync(id, userId);
-
-            // Assert
-            Assert.False(result);
-            _notificador.Verify(n => n.Handle<bool>("Houve um problema ao excluir a transação!"), Times.Once);
-        }
-
-        [Fact]
-        public async Task DeleteTransactionAsync_RecurringTransaction_RemovesChildrenAndParent()
-        {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var existente = CreateTestTransacao(id: id, userId: userId, isRecurring: true);
-            var children = new List<Transacao> { CreateTestTransacao(id: "child-1") };
-
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
-
-            _transacaoRepository.Setup(r => r.GetByParentTransactionId(id))
-                .ReturnsAsync(children);
-
-            _transacaoRepository.Setup(r => r.RemoveRangeAsync(children))
-                .ReturnsAsync(true);
-
-            _transacaoRepository.Setup(r => r.DeleteAsync(existente))
-                .ReturnsAsync(true);
-
-            // Act
-            var result = await _transacaoService.DeleteTransactionAsync(id, userId);
-
-            // Assert
-            Assert.True(result);
-            _transacaoRepository.Verify(r => r.RemoveRangeAsync(children), Times.Once);
-            _transacaoRepository.Verify(r => r.DeleteAsync(existente), Times.Once);
-        }
-
-        [Fact]
-        public async Task DeleteTransactionAsync_RecurringTransactionRemoveChildrenFails_ReturnsFalseAndNotifies()
-        {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-            var existente = CreateTestTransacao(id: id, userId: userId, isRecurring: true);
-            var children = new List<Transacao> { CreateTestTransacao(id: "child-1") };
-
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ReturnsAsync(existente);
-
-            _transacaoRepository.Setup(r => r.GetByParentTransactionId(id))
-                .ReturnsAsync(children);
-
-            _transacaoRepository.Setup(r => r.RemoveRangeAsync(children))
-                .ReturnsAsync(false); // Fails removing children
-
-            // Act
-            var result = await _transacaoService.DeleteTransactionAsync(id, userId);
-
-            // Assert
-            Assert.False(result);
-            _notificador.Verify(n => n.Handle<bool>("Houve uma falha ao excluir as recorrências!"), Times.Once);
-            _transacaoRepository.Verify(r => r.DeleteAsync(existente), Times.Never);
-        }
-
-        [Fact]
-        public async Task DeleteTransactionAsync_DatabaseException_ReturnsFalseAndNotifies()
-        {
-            // Arrange
-            var id = "t-123";
-            var userId = "user-123";
-
-            _transacaoRepository.Setup(r => r.GetByIdAsync(id, userId))
-                .ThrowsAsync(new DatabaseException("DB down"));
-
-            // Act
-            var result = await _transacaoService.DeleteTransactionAsync(id, userId);
-
-            // Assert
-            Assert.False(result);
-            _notificador.Verify(n => n.Handle<Transacao>("Erro no banco: DB down"), Times.Once);
-            _notificador.Verify(n => n.Handle<bool>("Transação não encontrada!"), Times.Once);
-        }
-
-        #endregion
-
-        #region ListTransactionsByPeriodAsync Tests
-
-        [Fact]
-        public async Task ListTransactionsByPeriodAsync_NullDates_ReturnsNullAndNotifiesError()
-        {
-            // Arrange
-            var userId = "user-123";
-
-            // Act
-            var result = await _transacaoService.ListTransactionsByPeriodAsync(userId, null, DateTime.UtcNow);
-
-            // Assert
             Assert.Null(result);
             _notificador.Verify(n => n.Handle<IEnumerable<TransacaoDTO>>("As datas iniciais e finais são obrigatórias!"), Times.Once);
         }
 
         [Fact]
-        public async Task ListTransactionsByPeriodAsync_StartAfterEnd_ReturnsNullAndNotifiesError()
+        public async Task ListByPeriod_InicioMaiorQueFim_Notifica()
         {
-            // Arrange
-            var userId = "user-123";
-            var start = DateTime.UtcNow.AddDays(1);
-            var end = DateTime.UtcNow;
+            var result = await _service.ListTransactionsByPeriodAsync(UserId, DateTime.UtcNow.AddDays(1), DateTime.UtcNow);
 
-            // Act
-            var result = await _transacaoService.ListTransactionsByPeriodAsync(userId, start, end);
-
-            // Assert
             Assert.Null(result);
             _notificador.Verify(n => n.Handle<IEnumerable<TransacaoDTO>>("A data de fim deve ser maior que a data de início!"), Times.Once);
         }
 
         [Fact]
-        public async Task ListTransactionsByPeriodAsync_ValidDates_ReturnsMappedTransactions()
+        public async Task GetTransaction_DeOutroUsuario_Notifica()
         {
-            // Arrange
-            var userId = "user-123";
-            var start = DateTime.UtcNow.AddDays(-5);
-            var end = DateTime.UtcNow;
+            var t = Existente();
+            t.UserId = "other";
+            ExistenteNoRepositorio(t);
 
-            var transacoes = new List<Transacao> { CreateTestTransacao(userId: userId) };
+            var result = await _service.GetTransactionAsync(t.Id, UserId);
 
-            _transacaoRepository.Setup(r => r.GetByPeriodAsync(userId, It.IsAny<DateTime>(), It.IsAny<DateTime>()))
-                .ReturnsAsync(transacoes);
-
-            // Act
-            var result = await _transacaoService.ListTransactionsByPeriodAsync(userId, start, end);
-
-            // Assert
-            Assert.NotNull(result);
-            Assert.Single(result);
-            _transacaoRepository.Verify(r => r.GetByPeriodAsync(userId, It.IsAny<DateTime>(), It.IsAny<DateTime>()), Times.Once);
-        }
-
-        [Fact]
-        public async Task ListTransactionsByPeriodAsync_MappingFails_ReturnsNullAndNotifiesError()
-        {
-            // Arrange
-            var userId = "user-123";
-            var start = DateTime.UtcNow.AddDays(-5);
-            var end = DateTime.UtcNow;
-
-            var transacoes = new List<Transacao> { CreateTestTransacao(userId: userId) };
-
-            _transacaoRepository.Setup(r => r.GetByPeriodAsync(userId, It.IsAny<DateTime>(), It.IsAny<DateTime>()))
-                .ReturnsAsync(transacoes);
-
-            // Mock mapper to return null
-            _mapper.Setup(m => m.Map<IEnumerable<TransacaoDTO>>(It.IsAny<IEnumerable<Transacao>>()))
-                .Returns((IEnumerable<TransacaoDTO>)null!);
-
-            // Act
-            var result = await _transacaoService.ListTransactionsByPeriodAsync(userId, start, end);
-
-            // Assert
             Assert.Null(result);
-            _notificador.Verify(n => n.Handle<IEnumerable<TransacaoDTO>>("Houve um problema ao buscar as transações!"), Times.Once);
+            VerificaErro("Você não tem permissão para ver essa Transação!");
         }
 
         [Fact]
-        public async Task ListTransactionsByPeriodAsync_DatabaseException_ReturnsNullAndNotifies()
+        public async Task GetTransaction_ErroDeBanco_NotificaERetornaNull()
         {
-            // Arrange
-            var userId = "user-123";
-            var start = DateTime.UtcNow.AddDays(-5);
-            var end = DateTime.UtcNow;
+            _transacaoRepository.Setup(r => r.GetByIdAsync("x", UserId))
+                .ThrowsAsync(new DatabaseException("falha"));
 
-            _transacaoRepository.Setup(r => r.GetByPeriodAsync(userId, It.IsAny<DateTime>(), It.IsAny<DateTime>()))
-                .ThrowsAsync(new DatabaseException("Failed"));
+            var result = await _service.GetTransactionAsync("x", UserId);
 
-            // Act
-            var result = await _transacaoService.ListTransactionsByPeriodAsync(userId, start, end);
-
-            // Assert
             Assert.Null(result);
-            _notificador.Verify(n => n.Handle<IEnumerable<Transacao>>("Erro no banco: Failed"), Times.Once);
-            _notificador.Verify(n => n.Handle<IEnumerable<TransacaoDTO>>("Houve um problema ao buscar as transações!"), Times.Once);
-        }
-
-        #endregion
-
-        #region GetValuesByMonth Tests
-
-        [Fact]
-        public async Task GetValuesByMonth_NullDates_ReturnsNullAndNotifiesError()
-        {
-            // Arrange
-            var userId = "user-123";
-
-            // Act
-            var result = await _transacaoService.GetValuesByMonth(userId, null, DateTime.UtcNow);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<IEnumerable<SaldoMensalDTO>>("As datas iniciais e finais são obrigatórias!"), Times.Once);
-        }
-
-        [Fact]
-        public async Task GetValuesByMonth_StartAfterEnd_ReturnsNullAndNotifiesError()
-        {
-            // Arrange
-            var userId = "user-123";
-            var start = DateTime.UtcNow.AddDays(1);
-            var end = DateTime.UtcNow;
-
-            // Act
-            var result = await _transacaoService.GetValuesByMonth(userId, start, end);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<IEnumerable<SaldoMensalDTO>>("A data de fim deve ser maior que a data de início!"), Times.Once);
-        }
-
-        [Fact]
-        public async Task GetValuesByMonth_ValidDates_ReturnsSaldoMensal()
-        {
-            // Arrange
-            var userId = "user-123";
-            var start = DateTime.UtcNow.AddDays(-30);
-            var end = DateTime.UtcNow;
-            var expectedList = new List<SaldoMensalDTO> { new SaldoMensalDTO { Mes = DateTime.UtcNow, Receita = 100, Despesa = 50 } };
-
-            _transacaoRepository.Setup(r => r.GetValuesByMonth(userId, It.IsAny<DateTime>(), It.IsAny<DateTime>()))
-                .ReturnsAsync(expectedList);
-
-            // Act
-            var result = await _transacaoService.GetValuesByMonth(userId, start, end);
-
-            // Assert
-            Assert.NotNull(result);
-            Assert.Equal(expectedList, result);
-            _transacaoRepository.Verify(r => r.GetValuesByMonth(userId, It.IsAny<DateTime>(), It.IsAny<DateTime>()), Times.Once);
-        }
-
-        [Fact]
-        public async Task GetValuesByMonth_DatabaseException_ReturnsNullAndNotifies()
-        {
-            // Arrange
-            var userId = "user-123";
-            var start = DateTime.UtcNow.AddDays(-30);
-            var end = DateTime.UtcNow;
-
-            _transacaoRepository.Setup(r => r.GetValuesByMonth(userId, It.IsAny<DateTime>(), It.IsAny<DateTime>()))
-                .ThrowsAsync(new DatabaseException("Crash"));
-
-            // Act
-            var result = await _transacaoService.GetValuesByMonth(userId, start, end);
-
-            // Assert
-            Assert.Null(result);
-            _notificador.Verify(n => n.Handle<IEnumerable<SaldoMensalDTO>>("Erro no banco: Crash"), Times.Once);
+            VerificaErro("Erro no banco: falha");
         }
 
         #endregion

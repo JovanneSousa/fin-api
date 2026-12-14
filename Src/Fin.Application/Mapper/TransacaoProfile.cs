@@ -8,7 +8,9 @@ namespace Fin.Application.Mapper
     {
         public TransacaoProfile()
         {
-            CreateMap<Transacao, TransacaoDTO>();
+            CreateMap<Transacao, TransacaoDTO>()
+                .ForMember(d => d.Categoria,
+                    o => o.MapFrom(s => CategoriaDTO.ToDto(s.Categoria)));
             CreateMap<TransacaoDTO, Transacao>();
         }
     }
