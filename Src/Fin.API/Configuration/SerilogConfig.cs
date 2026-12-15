@@ -44,7 +44,7 @@ namespace Fin.Api.Configuration
                     labels: new[]
                     {
                         new LokiLabel { Key = "app", Value = "fin-api" },
-                        new LokiLabel { Key = "env", Value = environment.EnvironmentName }
+                        new LokiLabel { Key = "env", Value = ResolveLokiEnv(configuration, environment) }
                     },
                     propertiesAsLabels: new[] { "level" },
                     credentials: credentials);
@@ -55,6 +55,21 @@ namespace Fin.Api.Configuration
             host.UseSerilog();
 
             return services;
+        }
+
+        private static string ResolveLokiEnv(IConfiguration configuration, IHostEnvironment environment)
+        {
+            var configuredEnv = configuration["Loki:Env"];
+            if (!string.IsNullOrWhiteSpace(configuredEnv))
+                return configuredEnv.Trim().ToLowerInvariant();
+
+            return environment.EnvironmentName.Trim().ToLowerInvariant() switch
+            {
+                "production" or "prod" or "prd" => "prd",
+                "staging" or "homolog" or "homologation" or "hml" or "preview" => "hml",
+                "development" or "dev" => "dev",
+                var other => other
+            };
         }
     }
 }
