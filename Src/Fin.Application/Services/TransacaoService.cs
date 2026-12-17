@@ -8,6 +8,7 @@ using Fin.Application.Notificacoes;
 using Fin.Domain.Enums;
 using Fin.Domain.Models;
 using Fin.Domain.Validations;
+using Microsoft.Extensions.Logging;
 
 namespace Fin.Application.Services
 {
@@ -23,8 +24,9 @@ namespace Fin.Application.Services
             ICategoriaRepository categoriaRepository,
             IUnitOfWork unitOfWork,
             INotificador notificador,
-            IMapper mapper)
-            : base(notificador)
+            IMapper mapper,
+            ILogger<TransactionService> logger = null)
+            : base(notificador, logger)
         {
             _repository = repository;
             _categoriaRepository = categoriaRepository;
@@ -62,10 +64,16 @@ namespace Fin.Application.Services
                 );
 
             if (transacao == null)
+            {
+                _logger.LogWarning("Transação {TransacaoId} não encontrada para o usuário {UserId}", id, userId);
                 return RetornaErroProcessamento<TransacaoDTO>("Transação não existe!");
+            }
 
             if (transacao.UserId != userId)
+            {
+                _logger.LogWarning("Acesso negado à transação {TransacaoId} para o usuário {UserId}", id, userId);
                 return RetornaErroProcessamento<TransacaoDTO>("Você não tem permissão para ver essa Transação!");
+            }
 
             return _mapper.Map<TransacaoDTO>(transacao);
         }
@@ -73,13 +81,19 @@ namespace Fin.Application.Services
         public async Task<IEnumerable<TransacaoDTO>> ListTransactionsByPeriodAsync(string userId, DateTime? startDate, DateTime? endDate)
         {
             if (startDate is null || endDate is null)
+            {
+                _logger.LogWarning("Consulta de transações por período com datas nulas para o usuário {UserId}", userId);
                 return RetornaErroProcessamento<IEnumerable<TransacaoDTO>>("As datas iniciais e finais são obrigatórias!");
+            }
 
             var start = startDate.Value;
             var end = endDate.Value;
 
             if (start > end)
+            {
+                _logger.LogWarning("Consulta de transações com intervalo inválido [{StartDate}..{EndDate}] para o usuário {UserId}", start, end, userId);
                 return RetornaErroProcessamento<IEnumerable<TransacaoDTO>>("A data de fim deve ser maior que a data de início!");
+            }
 
             var (inicioUtc, fimUtc) = ObterLimitesPeriodoUtc(start, end);
             var transacoes = await ExecuteAsync(
@@ -96,13 +110,19 @@ namespace Fin.Application.Services
         public async Task<IEnumerable<SaldoMensalDTO>> GetValuesByMonth(string userId, DateTime? startDate, DateTime? endDate)
         {
             if (startDate is null || endDate is null)
+            {
+                _logger.LogWarning("Consulta de saldo mensal com datas nulas para o usuário {UserId}", userId);
                 return RetornaErroProcessamento<IEnumerable<SaldoMensalDTO>>("As datas iniciais e finais são obrigatórias!");
+            }
 
             var start = startDate.Value;
             var end = endDate.Value;
 
             if (start > end)
+            {
+                _logger.LogWarning("Consulta de saldo mensal com intervalo inválido [{StartDate}..{EndDate}] para o usuário {UserId}", start, end, userId);
                 return RetornaErroProcessamento<IEnumerable<SaldoMensalDTO>>("A data de fim deve ser maior que a data de início!");
+            }
 
             var (inicioUtc, fimUtc) = ObterLimitesPeriodoUtc(start, end);
 
@@ -150,11 +170,27 @@ namespace Fin.Application.Services
                 }
 
                 if (!await ExecuteAsync(async () => await _repository.AddAsync(transacao)))
+                {
+                    _logger.LogError("Falha ao persistir nova transação para o usuário {UserId} [Tipo: {Tipo}, CategoriaId: {CategoriaId}]", userId, transacao.Type, transacao.CategoriaId);
                     return RetornaErroProcessamento<TransacaoDTO>("Falha ao salvar transação!");
+                }
 
                 if (filhas.Count > 0 &&
                     !await ExecuteAsync(async () => await _repository.AddRangeAsync(filhas)))
+                {
+                    _logger.LogError("Falha ao persistir {Quantidade} transações filhas da transação {ParentTransactionId}", filhas.Count, transacao.Id);
                     return RetornaErroProcessamento<TransacaoDTO>("Houve um erro ao salvar as parcelas/recorrências!");
+                }
+
+                _logger.LogInformation(
+                    "Transação criada {TransacaoId} para o usuário {UserId} [Tipo: {Tipo}, Recorrente: {IsRecurring}, Parcelas: {Parcelas}, FilhasGeradas: {Quantidade}, CategoriaId: {CategoriaId}]",
+                    transacao.Id,
+                    userId,
+                    transacao.Type,
+                    transacao.IsRecurring,
+                    transacao.Parcelas,
+                    filhas.Count,
+                    transacao.CategoriaId);
 
                 transacao.Categoria = categoria;
                 return _mapper.Map<TransacaoDTO>(transacao);
@@ -169,10 +205,16 @@ namespace Fin.Application.Services
         {
             var existente = await ExecuteAsync(async () => await _repository.GetByIdAsync(id, userId));
             if (existente == null)
+            {
+                _logger.LogWarning("Tentativa de atualizar transação inexistente {TransacaoId} pelo usuário {UserId}", id, userId);
                 return RetornaErroProcessamento<TransacaoDTO>("Transação não encontrada!");
+            }
 
             if (existente.UserId != userId)
+            {
+                _logger.LogWarning("Tentativa não autorizada de atualizar transação {TransacaoId} pelo usuário {UserId}", id, userId);
                 return RetornaErroProcessamento<TransacaoDTO>("Você não tem permissão para atualizar essa transação!");
+            }
 
             transacaoDTO.Id = existente.Id;
             transacaoDTO.UserId = existente.UserId;
@@ -188,11 +230,15 @@ namespace Fin.Application.Services
             if (existente.Type == TransacaoType.Despesa)
             {
                 if (dto.IsRecurring || (dto.Parcelas.HasValue && dto.Parcelas != existente.Parcelas))
+                {
+                    _logger.LogWarning("Tentativa inválida de alterar parcelamento a partir da parcela filha {TransacaoId} pelo usuário {UserId}", existente.Id, userId);
                     return RetornaErroProcessamento<TransacaoDTO>(
                         "Não é permitido alterar o parcelamento a partir de uma parcela filha. Edite a primeira parcela.");
+                }
             }
             else if (!dto.IsRecurring)
             {
+                _logger.LogWarning("Tentativa inválida de alterar recorrência a partir do lançamento filho {TransacaoId} pelo usuário {UserId}", existente.Id, userId);
                 return RetornaErroProcessamento<TransacaoDTO>(
                     "Não é permitido alterar a recorrência a partir de um lançamento filho. Edite a transação principal.");
             }
@@ -222,7 +268,12 @@ namespace Fin.Application.Services
                 existente.UpdatedAt = DateTime.UtcNow;
 
                 if (!await ExecuteAsync(async () => await _repository.UpdateAsync(existente)))
+                {
+                    _logger.LogError("Falha ao atualizar transação filha {TransacaoId} para o usuário {UserId}", existente.Id, userId);
                     return RetornaErroProcessamento<TransacaoDTO>("Falha ao atualizar transação!");
+                }
+
+                _logger.LogInformation("Transação filha atualizada {TransacaoId} [ParentTransactionId: {ParentTransactionId}, UserId: {UserId}, Tipo: {Tipo}]", existente.Id, existente.ParentTransactionId, userId, existente.Type);
 
                 existente.Categoria = categoria;
                 return _mapper.Map<TransacaoDTO>(existente);
@@ -293,15 +344,34 @@ namespace Fin.Application.Services
                 }
 
                 if (!await ExecuteAsync(async () => await _repository.UpdateAsync(existente)))
+                {
+                    _logger.LogError("Falha ao atualizar transação {TransacaoId} para o usuário {UserId}", existente.Id, userId);
                     return RetornaErroProcessamento<TransacaoDTO>("Falha ao atualizar transação!");
+                }
 
                 if (filhasAtuais.Count > 0 &&
                     !await ExecuteAsync(async () => await _repository.RemoveRangeAsync(filhasAtuais)))
+                {
+                    _logger.LogError("Falha ao remover {Quantidade} transações filhas anteriores da transação {ParentTransactionId}", filhasAtuais.Count, existente.Id);
                     return RetornaErroProcessamento<TransacaoDTO>("Falha ao remover recorrências!");
+                }
 
                 if (novasFilhas.Count > 0 &&
                     !await ExecuteAsync(async () => await _repository.AddRangeAsync(novasFilhas)))
+                {
+                    _logger.LogError("Falha ao persistir {Quantidade} novas transações filhas da transação {ParentTransactionId}", novasFilhas.Count, existente.Id);
                     return RetornaErroProcessamento<TransacaoDTO>("Houve um erro ao salvar as parcelas/recorrências!");
+                }
+
+                _logger.LogInformation(
+                    "Transação atualizada {TransacaoId} para o usuário {UserId} [Tipo: {Tipo}, Recorrente: {IsRecurring}, Parcelas: {Parcelas}, FilhasRemovidas: {FilhasRemovidas}, FilhasGeradas: {FilhasGeradas}]",
+                    existente.Id,
+                    userId,
+                    existente.Type,
+                    existente.IsRecurring,
+                    existente.Parcelas,
+                    filhasAtuais.Count,
+                    novasFilhas.Count);
 
                 existente.Categoria = categoria;
                 return _mapper.Map<TransacaoDTO>(existente);
@@ -317,29 +387,57 @@ namespace Fin.Application.Services
             var existing = await ExecuteAsync(
                 async () => await _repository.GetByIdAsync(id, usuarioId));
             if (existing == null)
+            {
+                _logger.LogWarning("Tentativa de excluir transação inexistente {TransacaoId} pelo usuário {UserId}", id, usuarioId);
                 return RetornaErroProcessamento<bool>("Transação não encontrada!");
+            }
 
             if (existing.UserId != usuarioId)
+            {
+                _logger.LogWarning("Tentativa não autorizada de excluir transação {TransacaoId} pelo usuário {UserId}", id, usuarioId);
                 return RetornaErroProcessamento<bool>("Você não tem permissão para excluir essa transação!");
+            }
 
             if (existing.ParentTransactionId is not null && existing.Type == TransacaoType.Despesa)
+            {
+                _logger.LogWarning("Tentativa inválida de excluir parcela filha {TransacaoId} individualmente pelo usuário {UserId}", existing.Id, usuarioId);
                 return RetornaErroProcessamento<bool>(
                     "Não é permitido excluir uma parcela individualmente. Exclua ou edite o parcelamento pela primeira parcela.");
+            }
 
             return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
+                var filhasRemovidas = 0;
+
                 if (existing.ParentTransactionId is null)
                 {
                     var filhas = await ExecuteAsync(
                         async () => await _repository.GetByParentTransactionId(existing.Id));
 
-                    if (filhas is { Count: > 0 } &&
-                        !await ExecuteAsync(async () => await _repository.RemoveRangeAsync(filhas)))
-                        return RetornaErroProcessamento<bool>("Houve uma falha ao excluir as recorrências!");
+                    if (filhas is { Count: > 0 })
+                    {
+                        if (!await ExecuteAsync(async () => await _repository.RemoveRangeAsync(filhas)))
+                        {
+                            _logger.LogError("Falha ao excluir {Quantidade} transações filhas da transação {ParentTransactionId}", filhas.Count, existing.Id);
+                            return RetornaErroProcessamento<bool>("Houve uma falha ao excluir as recorrências!");
+                        }
+
+                        filhasRemovidas = filhas.Count;
+                    }
                 }
 
                 if (!await ExecuteAsync(async () => await _repository.DeleteAsync(existing)))
+                {
+                    _logger.LogError("Falha ao excluir transação {TransacaoId} para o usuário {UserId}", existing.Id, usuarioId);
                     return RetornaErroProcessamento<bool>("Houve um problema ao excluir a transação!");
+                }
+
+                _logger.LogInformation(
+                    "Transação excluída {TransacaoId} para o usuário {UserId} [Recorrente: {IsRecurring}, FilhasRemovidas: {Quantidade}]",
+                    existing.Id,
+                    usuarioId,
+                    existing.IsRecurring,
+                    filhasRemovidas);
 
                 return true;
             }));
@@ -363,6 +461,7 @@ namespace Fin.Application.Services
             var resultado = new TransacaoValidation().Validate(candidato);
             if (!resultado.IsValid)
             {
+                _logger.LogWarning("Validação de transação falhou para o usuário {UserId} [Tipo: {Tipo}, Erros: {QuantidadeErros}]", userId, candidato.Type, resultado.Errors.Count);
                 RetornaSerieErrosProcessamento<Categoria>(
                     resultado.Errors.Select(e => e.ErrorMessage).Distinct());
                 return null;
@@ -374,18 +473,23 @@ namespace Fin.Application.Services
             if (categoria is null)
             {
                 if (!_notificador.TemNotificacao())
+                {
+                    _logger.LogWarning("Categoria {CategoriaId} não encontrada ao validar transação do usuário {UserId}", candidato.CategoriaId, userId);
                     RetornaErroProcessamento<Categoria>("Categoria não encontrada!");
+                }
                 return null;
             }
 
             if (!categoria.IsDefault && categoria.UserId != userId)
             {
+                _logger.LogWarning("Acesso negado à categoria {CategoriaId} ao validar transação do usuário {UserId}", categoria.Id, userId);
                 RetornaErroProcessamento<Categoria>("Você não tem permissão para utilizar esta categoria.");
                 return null;
             }
 
             if (categoria.Type != candidato.Type)
             {
+                _logger.LogWarning("Tipo da categoria {CategoriaId} incompatível com transação [TipoTransacao: {Tipo}] para o usuário {UserId}", categoria.Id, candidato.Type, userId);
                 RetornaErroProcessamento<Categoria>("O tipo da categoria não é compatível com o tipo da transação.");
                 return null;
             }
@@ -397,6 +501,7 @@ namespace Fin.Application.Services
 
                 if (oculta)
                 {
+                    _logger.LogWarning("Tentativa de usar categoria oculta {CategoriaId} em transação pelo usuário {UserId}", categoria.Id, userId);
                     RetornaErroProcessamento<Categoria>("A categoria selecionada está oculta. Escolha uma categoria ativa.");
                     return null;
                 }

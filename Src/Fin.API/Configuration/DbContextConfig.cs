@@ -22,7 +22,6 @@ namespace Fin.Api.Configuration
 
                 if (environment.IsDevelopment())
                 {
-                    o.LogTo(Console.WriteLine, LogLevel.Information);
                     o.EnableSensitiveDataLogging();
                     o.EnableDetailedErrors();
                 }
