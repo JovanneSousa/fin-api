@@ -45,9 +45,10 @@ namespace Fin.Application.Services
         private async Task<ResponseMessage> RegistrarUsuario(UsuarioRegistradoIntegrationEvent usuarioMessage)
         {
             _logger.LogInformation(
-                $"Mensagem recebida para registro de usuário: {usuarioMessage.Nome}");
+                "Mensagem recebida para registro de usuário {UsuarioId}",
+                usuarioMessage.Id);
 
-            var scope = _scopeFactory.CreateScope();
+            using var scope = _scopeFactory.CreateScope();
 
             var (_mapper, _usuarioService, _notificador) 
                 = ConfiguraDependencias(ConfiguraScopo(scope));
@@ -56,7 +57,11 @@ namespace Fin.Application.Services
 
             if (!usuario.EhValido())
             {
-                _logger.LogWarning("Usuário inválido");
+                var errosValidacao = string.Join("; ", usuario.ValidationResult.Errors.Select(e => e.ErrorMessage));
+                _logger.LogWarning(
+                    "Usuário inválido recebido no evento de registro {UsuarioId}. Erros: {Erros}",
+                    usuarioMessage.Id,
+                    errosValidacao);
                 return new ResponseMessage(usuario.ValidationResult);
             }
 
@@ -66,7 +71,11 @@ namespace Fin.Application.Services
 
             if (_notificador.TemNotificacao())
             {
-                _logger.LogError($"Falha ao registrar usuario, erros: {notificacoes.ToString()}");
+                var erros = string.Join("; ", notificacoes.Select(n => n.Mensagem));
+                _logger.LogError(
+                    "Falha ao registrar usuário {UsuarioId}. Erros: {Erros}",
+                    usuario.Id,
+                    erros);
 
                 var validationResult = new ValidationResult(
                     notificacoes.Select(n => 
@@ -75,7 +84,7 @@ namespace Fin.Application.Services
                 return new ResponseMessage(validationResult);
             }
 
-            _logger.LogInformation($"Usuário criado com sucesso {usuario.Id}");
+            _logger.LogInformation("Usuário criado com sucesso via RabbitMQ {UsuarioId}", usuario.Id);
             return new ResponseMessage(new ValidationResult());
         }
 
