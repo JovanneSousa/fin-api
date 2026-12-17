@@ -1,11 +1,11 @@
-﻿using Fin.Application.http.ResponseDTO;
+﻿using System.Security.Claims;
+using Fin.Application.http.ResponseDTO;
 using Microsoft.AspNetCore.Diagnostics;
 
 namespace Fin.API.Handlers
 {
     public class GlobalExceptionHandler : IExceptionHandler
     {
-
         private readonly ILogger<GlobalExceptionHandler> _logger;
 
         public GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger)
@@ -14,8 +14,8 @@ namespace Fin.API.Handlers
         }
 
         public async ValueTask<bool> TryHandleAsync(
-            HttpContext httpContext, 
-            Exception exception, 
+            HttpContext httpContext,
+            Exception exception,
             CancellationToken cancellationToken)
         {
             var (status, titulo) = exception switch
@@ -24,10 +24,33 @@ namespace Fin.API.Handlers
                 _ => (500, "Erro Interno do servidor")
             };
 
+            var userId = httpContext.User?.FindFirstValue(ClaimTypes.NameIdentifier)
+                         ?? httpContext.User?.FindFirstValue("sub");
+
             if (status == 500)
-                _logger.LogError(exception, "Erro inesperado:{Mensagem}", exception.Message);
+            {
+                _logger.LogError(
+                    exception,
+                    "Erro inesperado em {RequestMethod} {RequestPath} [Status: {StatusCode}, TraceId: {TraceId}, UserId: {UserId}]: {Mensagem}",
+                    httpContext.Request.Method,
+                    httpContext.Request.Path.Value,
+                    status,
+                    httpContext.TraceIdentifier,
+                    userId ?? "anonymous",
+                    exception.Message);
+            }
             else
-                _logger.LogWarning("Exceção tratada [{status}]:{Mensagem}",status , exception.Message);
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Exceção tratada em {RequestMethod} {RequestPath} [Status: {StatusCode}, TraceId: {TraceId}, UserId: {UserId}]: {Mensagem}",
+                    httpContext.Request.Method,
+                    httpContext.Request.Path.Value,
+                    status,
+                    httpContext.TraceIdentifier,
+                    userId ?? "anonymous",
+                    exception.Message);
+            }
 
             var problem = new ApiResponse
             {
