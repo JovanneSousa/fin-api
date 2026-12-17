@@ -157,7 +157,7 @@ namespace Application.UnitTests
             };
 
         private void ExistenteNoRepositorio(Transacao t)
-            => _transacaoRepository.Setup(r => r.GetByIdAsync(t.Id, UserId)).ReturnsAsync(t);
+            => _transacaoRepository.Setup(r => r.GetByIdAsync(t.Id, UserId, It.IsAny<bool>())).ReturnsAsync(t);
 
         private void VerificaErro(string mensagem)
             => _notificador.Verify(n => n.Handle<It.IsAnyType>(mensagem), Times.AtLeastOnce);
@@ -720,13 +720,79 @@ namespace Application.UnitTests
         [Fact]
         public async Task GetTransaction_ErroDeBanco_NotificaERetornaNull()
         {
-            _transacaoRepository.Setup(r => r.GetByIdAsync("x", UserId))
+            _transacaoRepository.Setup(r => r.GetByIdAsync("x", UserId, true))
                 .ThrowsAsync(new DatabaseException("falha"));
 
             var result = await _service.GetTransactionAsync("x", UserId);
 
             Assert.Null(result);
             VerificaErro("Erro no banco: falha");
+        }
+
+        [Fact]
+        public async Task GetTransaction_UsaAsNoTrackingTrue()
+        {
+            var t = Existente();
+            _transacaoRepository.Setup(r => r.GetByIdAsync(t.Id, UserId, true)).ReturnsAsync(t);
+
+            var result = await _service.GetTransactionAsync(t.Id, UserId);
+
+            Assert.NotNull(result);
+            _transacaoRepository.Verify(r => r.GetByIdAsync(t.Id, UserId, true), Times.Once);
+        }
+
+        [Fact]
+        public async Task ListTransactions_Paginado_RetornaMetadadosEItens()
+        {
+            var items = new List<Transacao> { Existente("t1"), Existente("t2") };
+            _transacaoRepository.Setup(r => r.GetPagedAsync(UserId, 2, 50))
+                .ReturnsAsync((items, 105));
+
+            var result = await _service.ListTransactionsAsync(UserId, page: 2, pageSize: 50);
+
+            Assert.NotNull(result);
+            Assert.Equal(2, result.Page);
+            Assert.Equal(50, result.PageSize);
+            Assert.Equal(105, result.TotalCount);
+            Assert.Equal(3, result.TotalPages);
+            Assert.Equal(2, result.Items.Count());
+        }
+
+        [Theory]
+        [InlineData(0, 500, 1, 200)]
+        [InlineData(-3, 0, 1, 1)]
+        [InlineData(3, 25, 3, 25)]
+        public async Task ListTransactions_NormalizaParametrosForaDosLimites(
+            int inputPage, int inputPageSize, int expectedPage, int expectedPageSize)
+        {
+            _transacaoRepository.Setup(r => r.GetPagedAsync(UserId, expectedPage, expectedPageSize))
+                .ReturnsAsync((Enumerable.Empty<Transacao>(), 0));
+
+            var result = await _service.ListTransactionsAsync(UserId, inputPage, inputPageSize);
+
+            Assert.NotNull(result);
+            Assert.Equal(expectedPage, result.Page);
+            Assert.Equal(expectedPageSize, result.PageSize);
+            Assert.Equal(0, result.TotalPages);
+            _transacaoRepository.Verify(r => r.GetPagedAsync(UserId, expectedPage, expectedPageSize), Times.Once);
+        }
+
+        [Fact]
+        public async Task ListTransactions_ErroDeBanco_NotificaERetornaNull()
+        {
+            var temNotificacao = false;
+            _notificador.Setup(n => n.Handle<(IEnumerable<Transacao>, int)>(It.IsAny<string>()))
+                .Callback(() => temNotificacao = true)
+                .Returns(((IEnumerable<Transacao>)null!, 0));
+            _notificador.Setup(n => n.TemNotificacao()).Returns(() => temNotificacao);
+
+            _transacaoRepository.Setup(r => r.GetPagedAsync(UserId, 1, 50))
+                .ThrowsAsync(new DatabaseException("db down"));
+
+            var result = await _service.ListTransactionsAsync(UserId);
+
+            Assert.Null(result);
+            VerificaErro("Erro no banco: db down");
         }
 
         #endregion
