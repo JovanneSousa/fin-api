@@ -37,15 +37,20 @@ namespace Fin.Api.Controllers
             CustomResponse(await _transacaoService.GetSaldoTotalAsync(UsuarioId));
 
         /// <summary>
-        /// Lista todas as transações do usuário autenticado.
+        /// Lista as transações do usuário autenticado de forma paginada.
         /// </summary>
-        /// <returns>Uma lista de transações.</returns>
-        /// <response code="200">Retorna a lista de transações.</response>
+        /// <param name="page">Número da página (padrão: 1).</param>
+        /// <param name="pageSize">Quantidade de itens por página (padrão: 50, máximo: 200).</param>
+        /// <returns>Resultado paginado de transações.</returns>
+        /// <response code="200">Retorna a página de transações solicitada.</response>
         [HttpGet]
-        [ProducesResponseType(typeof(ResponseSuccessDTO<IEnumerable<TransacaoDTO>>), StatusCodes.Status200OK)]
+        [ClaimsAuthorize("FIN:TRN_LER")]
+        [ProducesResponseType(typeof(ResponseSuccessDTO<PagedResultDTO<TransacaoDTO>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
-        public async Task<ActionResult<IEnumerable<TransacaoDTO>>> GetTransacoes() =>
-            CustomResponse(await _transacaoService.ListTransactionsAsync(UsuarioId));
+        public async Task<ActionResult<PagedResultDTO<TransacaoDTO>>> GetTransacoes(
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 50) =>
+            CustomResponse(await _transacaoService.ListTransactionsAsync(UsuarioId, page, pageSize));
 
         /// <summary>
         /// Filtra as transações por um período específico.
@@ -96,7 +101,7 @@ namespace Fin.Api.Controllers
         /// <response code="400">Se houver erros nos dados enviados.</response>
         [HttpPost("novo")]
         [ClaimsAuthorize( "FIN:TRN_CRIAR")]
-        [ProducesResponseType(typeof(ResponseSuccessDTO<Transacao>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ResponseSuccessDTO<TransacaoDTO>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<TransacaoDTO>> Post([FromBody] TransactionRequest transacao)
             => CustomResponse(await _transacaoService.CreateTransactionAsync(transacao, UsuarioId));
