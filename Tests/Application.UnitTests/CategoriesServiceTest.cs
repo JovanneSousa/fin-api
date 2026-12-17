@@ -7,6 +7,7 @@ using Fin.Application.Services;
 using Fin.Domain.Exceptions;
 using Fin.Domain.Enums;
 using Fin.Domain.Models;
+using Microsoft.Extensions.Caching.Memory;
 using Moq;
 
 namespace Application.UnitTests
@@ -457,7 +458,7 @@ namespace Application.UnitTests
             var categoryId = "cat-999";
             var userId = "user-123";
 
-            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId))
+            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId, true))
                 .ReturnsAsync((Categoria)null!);
 
             // Act
@@ -476,7 +477,7 @@ namespace Application.UnitTests
             var userId = "user-123";
             var category = CreateTestCategoria(id: categoryId, userId: "another-user", isDefault: true);
 
-            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId))
+            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId, true))
                 .ReturnsAsync(category);
 
             // Act
@@ -485,6 +486,7 @@ namespace Application.UnitTests
             // Assert
             Assert.NotNull(result);
             Assert.Equal(categoryId, result.Id);
+            _repositoryMock.Verify(repo => repo.GetByIdAsync(categoryId, userId, true), Times.Once);
             _notificadorMock.Verify(n => n.Handle<CategoriaDTO>(It.IsAny<string>()), Times.Never);
         }
 
@@ -496,7 +498,7 @@ namespace Application.UnitTests
             var userId = "user-123";
             var category = CreateTestCategoria(id: categoryId, userId: userId, isDefault: false);
 
-            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId))
+            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId, true))
                 .ReturnsAsync(category);
 
             // Act
@@ -516,7 +518,7 @@ namespace Application.UnitTests
             var userId = "user-123";
             var category = CreateTestCategoria(id: categoryId, userId: "another-user", isDefault: false);
 
-            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId))
+            _repositoryMock.Setup(repo => repo.GetByIdAsync(categoryId, userId, true))
                 .ReturnsAsync(category);
 
             // Act
@@ -875,6 +877,82 @@ namespace Application.UnitTests
             Assert.Equal("icon-1", result.Icone.Id);
             Assert.Equal("cor-1", result.Cor.Id);
             _repositoryMock.Verify(repo => repo.GetByIdAsync("cat-new", userId), Times.Once);
+        }
+
+        [Fact]
+        public async Task ListarIconesAsync_ComMemoryCache_DeveConsultarRepositorioApenasUmaVez()
+        {
+            using var memoryCache = new MemoryCache(new MemoryCacheOptions());
+            var serviceWithCache = new CategoriaService(
+                _repositoryMock.Object,
+                _transacaoRepositoryMock.Object,
+                _unitOfWorkMock.Object,
+                _notificadorMock.Object,
+                _mapperMock.Object,
+                memoryCache);
+
+            var iconsList = new List<IconDTO> { new IconDTO { Id = "icon-1", Name = "Home", Url = "home.png" } };
+            _repositoryMock.Setup(repo => repo.GetAllIconsAsync()).ReturnsAsync(iconsList);
+
+            var first = await serviceWithCache.ListarIconesAsync();
+            var second = await serviceWithCache.ListarIconesAsync();
+
+            Assert.Single(first);
+            Assert.Single(second);
+            _repositoryMock.Verify(repo => repo.GetAllIconsAsync(), Times.Once);
+        }
+
+        [Fact]
+        public async Task ListarCoresAsync_ComMemoryCache_DeveConsultarRepositorioApenasUmaVez()
+        {
+            using var memoryCache = new MemoryCache(new MemoryCacheOptions());
+            var serviceWithCache = new CategoriaService(
+                _repositoryMock.Object,
+                _transacaoRepositoryMock.Object,
+                _unitOfWorkMock.Object,
+                _notificadorMock.Object,
+                _mapperMock.Object,
+                memoryCache);
+
+            var coresList = new List<CorDTO> { new CorDTO { Id = "cor-1", Url = "#FF0000" } };
+            _repositoryMock.Setup(repo => repo.GetAllCorAsync()).ReturnsAsync(coresList);
+
+            var first = await serviceWithCache.ListarCoresAsync();
+            var second = await serviceWithCache.ListarCoresAsync();
+
+            Assert.Single(first);
+            Assert.Single(second);
+            _repositoryMock.Verify(repo => repo.GetAllCorAsync(), Times.Once);
+        }
+
+        [Fact]
+        public async Task ListarIconesAsync_QuandoErroDeBancoOuListaVazia_NaoDeveGravarNoCache()
+        {
+            using var memoryCache = new MemoryCache(new MemoryCacheOptions());
+            var serviceWithCache = new CategoriaService(
+                _repositoryMock.Object,
+                _transacaoRepositoryMock.Object,
+                _unitOfWorkMock.Object,
+                _notificadorMock.Object,
+                _mapperMock.Object,
+                memoryCache);
+
+            var iconsList = new List<IconDTO> { new IconDTO { Id = "icon-1", Name = "Home", Url = "home.png" } };
+            _repositoryMock.SetupSequence(repo => repo.GetAllIconsAsync())
+                .ThrowsAsync(new DatabaseException("db down"))
+                .ReturnsAsync(new List<IconDTO>())
+                .ReturnsAsync(iconsList);
+
+            var first = await serviceWithCache.ListarIconesAsync();
+            var second = await serviceWithCache.ListarIconesAsync();
+            var third = await serviceWithCache.ListarIconesAsync();
+            var fourth = await serviceWithCache.ListarIconesAsync();
+
+            Assert.Empty(first);
+            Assert.Empty(second);
+            Assert.Single(third);
+            Assert.Single(fourth);
+            _repositoryMock.Verify(repo => repo.GetAllIconsAsync(), Times.Exactly(3));
         }
 
         #endregion
