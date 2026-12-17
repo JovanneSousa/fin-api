@@ -45,9 +45,16 @@ namespace Fin.Infra.Repositories
                 => await _context.Transactions
                     .AnyAsync(t => t.UserId == userId && t.CategoriaId == categoryId));
 
-        public async Task<Transacao> GetByIdAsync(string id, string userId)
-            => await ExecuteAsync(
-                async () => await _context.Transactions
+        public async Task<Transacao> GetByIdAsync(string id, string userId, bool asNoTracking = false)
+            => await ExecuteAsync(async () =>
+            {
+                IQueryable<Transacao> query = _context.Transactions;
+
+                if (asNoTracking)
+                    query = query.AsNoTracking();
+
+                return await query
+                    .AsSplitQuery()
                     .Include(t => t.Categoria)
                         .ThenInclude(t => t.IconePadrao)
                     .Include(t => t.Categoria)
@@ -60,14 +67,43 @@ namespace Fin.Infra.Repositories
                         .ThenInclude(c => c.CorCategoriaUsuarios
                             .Where(c => c.UserId == userId))
                             .ThenInclude(c => c.Cor)
-                    .FirstOrDefaultAsync(t => t.Id == id));
+                    .FirstOrDefaultAsync(t => t.Id == id);
+            });
 
-        public async Task<IEnumerable<Transacao>> GetAllAsync(string userId)
-            => await ExecuteAsync(
-                async () => await _context.Transactions
+        public async Task<(IEnumerable<Transacao> Items, int TotalCount)> GetPagedAsync(string userId, int page, int pageSize)
+            => await ExecuteAsync(async () =>
+            {
+                var baseQuery = _context.Transactions
+                    .AsNoTracking()
+                    .Where(t => t.UserId == userId);
+
+                var totalCount = await baseQuery.CountAsync();
+
+                if (totalCount == 0)
+                    return ((IEnumerable<Transacao>)Array.Empty<Transacao>(), 0);
+
+                var items = await baseQuery
+                    .AsSplitQuery()
+                    .OrderByDescending(t => t.DataMovimentacao)
+                    .ThenByDescending(t => t.CreatedAt)
+                    .Skip((page - 1) * pageSize)
+                    .Take(pageSize)
                     .Include(t => t.Categoria)
-                    .Where(t => t.UserId == userId)
-                    .ToListAsync());
+                        .ThenInclude(c => c.IconePadrao)
+                    .Include(t => t.Categoria)
+                        .ThenInclude(c => c.IconeCategoriaUsuario
+                            .Where(c => c.UserId == userId))
+                            .ThenInclude(c => c.Icone)
+                    .Include(t => t.Categoria)
+                        .ThenInclude(c => c.CorPadrao)
+                    .Include(t => t.Categoria)
+                        .ThenInclude(c => c.CorCategoriaUsuarios
+                            .Where(c => c.UserId == userId))
+                            .ThenInclude(c => c.Cor)
+                    .ToListAsync();
+
+                return ((IEnumerable<Transacao>)items, totalCount);
+            });
 
         public async Task<bool> AddAsync(Transacao transaction)
             => await ExecuteAsync(async () =>
@@ -102,7 +138,9 @@ namespace Fin.Infra.Repositories
                                 && t.DataMovimentacao >= startDate 
                                 && t.DataMovimentacao <= endDate)
                         .AsNoTracking()
+                        .AsSplitQuery()
                         .OrderByDescending(t => t.DataMovimentacao)
+                        .ThenByDescending(t => t.CreatedAt)
                         .Include(t => t.Categoria)
                             .ThenInclude(c => c.IconePadrao)
                         .Include(t => t.Categoria)

@@ -1,33 +1,46 @@
-﻿using Fin.Application.Interfaces.Repositories;
-using Fin.Application.Interfaces.Services;
-using Fin.Domain.Models;
+﻿using AutoMapper;
 using Fin.Application.DTOs;
+using Fin.Application.Interfaces;
+using Fin.Application.Interfaces.Repositories;
+using Fin.Application.Interfaces.Services;
 using Fin.Application.Notificacoes;
-using AutoMapper;
+using Fin.Domain.Models;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 
 namespace Fin.Application.Services
 {
     public class CategoriaService : BaseService, ICategoriaService
     {
+        private const string IconesCacheKey = "fin:catalogo:icones";
+        private const string CoresCacheKey = "fin:catalogo:cores";
+        private static readonly TimeSpan CatalogoCacheDuration = TimeSpan.FromHours(1);
+
         private readonly ICategoriaRepository _repository;
         private readonly ITransacaoRepository _transacaoRepository;
+        private readonly IUnitOfWork _unitOfWork;
         private readonly IMapper _mapper;
+        private readonly IMemoryCache _cache;
 
         public CategoriaService(
             ICategoriaRepository repository,
             ITransacaoRepository transacaoRepository,
+            IUnitOfWork unitOfWork,
             INotificador notificador,
-            ITransacaoService transacaoService,
-            IMapper mapper
-            ) : base(notificador)
+            IMapper mapper,
+            IMemoryCache cache = null,
+            ILogger<CategoriaService> logger = null
+            ) : base(notificador, logger)
         {
-            _mapper = mapper;
             _repository = repository;
             _transacaoRepository = transacaoRepository;
+            _unitOfWork = unitOfWork;
+            _mapper = mapper;
+            _cache = cache;
         }
 
         public async Task<IEnumerable<CategoriaDTO>> ListCategoriasAsync(string userId)
-        { 
+        {
             var categories = await ExecuteAsync(
                     async () => await _repository.GetAllAsync(userId));
 
@@ -37,17 +50,19 @@ namespace Fin.Application.Services
         public async Task<CategoriaDTO> CreateCategoriaAsync(string userId, CategoriaDTO categoria)
         {
             var category = await ExecuteAsync(
-                    async() => await _repository.GetCategoryByNameAndUserIdAsync(userId, categoria.Name, categoria.Type));
+                    async () => await _repository.GetCategoryByNameAndUserIdAsync(userId, categoria.Name, categoria.Type));
 
-            if(category is null)
+            if (category is null)
                 return await BuildCategory(userId, categoria);
-
 
             var isHidden = await ExecuteAsync(
                 async () => await _repository.IsCategoryHiddenAsync(userId, category.Id)
                 );
             if (!isHidden)
+            {
+                _logger.LogWarning("Tentativa de criar categoria duplicada [Tipo: {Tipo}] para o usuário {UserId}", categoria.Type, userId);
                 return RetornaErroProcessamento<CategoriaDTO>("Categoria já existe para este usuário.");
+            }
 
             return await ShowHiddenCategory(userId, category);
         }
@@ -58,7 +73,13 @@ namespace Fin.Application.Services
                 async () => await _repository.ShowHiddenCategory(userId, category)
                 );
 
-            return CategoriaDTO.ToDto(category);
+            _logger.LogInformation("Categoria padrão reativada {CategoriaId} para o usuário {UserId}", category.Id, userId);
+
+            var hydrated = await ExecuteAsync(
+                async () => await _repository.GetByIdAsync(category.Id, userId)
+                );
+
+            return CategoriaDTO.ToDto(hydrated ?? category);
         }
 
         private async Task<CategoriaDTO> BuildCategory(string userId, CategoriaDTO categoria)
@@ -69,9 +90,18 @@ namespace Fin.Application.Services
                 );
 
             if (created == null)
+            {
+                _logger.LogError("Falha ao criar categoria [Tipo: {Tipo}] para o usuário {UserId}", categoria.Type, userId);
                 return RetornaErroProcessamento<CategoriaDTO>("Ocorreu um erro ao criar categoria");
+            }
 
-            return CategoriaDTO.ToDto(created);
+            _logger.LogInformation("Categoria criada {CategoriaId} para o usuário {UserId} [Tipo: {Tipo}]", created.Id, userId, created.Type);
+
+            var hydrated = await ExecuteAsync(
+                async () => await _repository.GetByIdAsync(created.Id, userId)
+                );
+
+            return CategoriaDTO.ToDto(hydrated ?? created);
         }
 
         public async Task<bool> DeleteCategoriaAsync(string userId, string categoriaId)
@@ -81,38 +111,71 @@ namespace Fin.Application.Services
                 );
 
             if (categoria == null)
+            {
+                _logger.LogWarning("Tentativa de excluir categoria inexistente {CategoriaId} pelo usuário {UserId}", categoriaId, userId);
                 return RetornaErroProcessamento<bool>("Categoria não encontrada!");
+            }
 
             if (categoria.UserId != userId && categoria.UserId != null)
+            {
+                _logger.LogWarning("Tentativa não autorizada de excluir categoria {CategoriaId} pelo usuário {UserId}", categoriaId, userId);
                 return RetornaErroProcessamento<bool>("Você não tem permissão para deletar esta categoria.");
+            }
 
             var transactionExists = await ExecuteAsync(
                 async () => await _transacaoRepository.TransactionsExistsByCategoryAsync(userId, categoriaId));
 
             if (transactionExists)
+            {
+                _logger.LogWarning("Exclusão da categoria {CategoriaId} bloqueada por possuir transações associadas [UserId: {UserId}]", categoriaId, userId);
                 return RetornaErroProcessamento<bool>("Não é possível deletar uma categoria associada a transações.");
+            }
 
-            return await ExecuteAsync(
+            var result = await ExecuteAsync(
                 async () => categoria.IsDefault ?
-                    await _repository.HiddenCategory(userId, categoria.Id) : 
+                    await _repository.HiddenCategory(userId, categoria.Id) :
                     await _repository.DeleteAsync(categoria)
                 );
+
+            if (result)
+            {
+                _logger.LogInformation(
+                    "Categoria {Acao} {CategoriaId} para o usuário {UserId} [IsDefault: {IsDefault}]",
+                    categoria.IsDefault ? "ocultada" : "excluída",
+                    categoria.Id,
+                    userId,
+                    categoria.IsDefault);
+            }
+
+            return result;
         }
 
         public async Task<IEnumerable<IconDTO>> ListarIconesAsync()
         {
+            if (_cache is not null && _cache.TryGetValue(IconesCacheKey, out IList<IconDTO> cachedIcons) && cachedIcons is not null)
+                return cachedIcons;
+
             var icons = await ExecuteAsync(
                 async () => await _repository.GetAllIconsAsync()
                 );
+
+            if (_cache is not null && !_notificador.TemNotificacao() && icons is { Count: > 0 })
+                _cache.Set(IconesCacheKey, icons, CatalogoCacheDuration);
 
             return icons ?? new List<IconDTO>();
         }
 
         public async Task<IEnumerable<CorDTO>> ListarCoresAsync()
         {
+            if (_cache is not null && _cache.TryGetValue(CoresCacheKey, out IList<CorDTO> cachedCores) && cachedCores is not null)
+                return cachedCores;
+
             var cores = await ExecuteAsync(
                 async () => await _repository.GetAllCorAsync()
                 );
+
+            if (_cache is not null && !_notificador.TemNotificacao() && cores is { Count: > 0 })
+                _cache.Set(CoresCacheKey, cores, CatalogoCacheDuration);
 
             return cores ?? new List<CorDTO>();
         }
@@ -120,14 +183,20 @@ namespace Fin.Application.Services
         public async Task<CategoriaDTO> ObterCategoriaId(string id, string userId)
         {
             var categoria = await ExecuteAsync(
-                async () => await _repository.GetByIdAsync(id, userId)
+                async () => await _repository.GetByIdAsync(id, userId, asNoTracking: true)
                 );
 
             if (categoria == null)
+            {
+                _logger.LogWarning("Categoria {CategoriaId} não encontrada para o usuário {UserId}", id, userId);
                 return RetornaErroProcessamento<CategoriaDTO>("Categoria não encontrada!");
+            }
 
-            if (!categoria.IsDefault && categoria.UserId != userId) 
+            if (!categoria.IsDefault && categoria.UserId != userId)
+            {
+                _logger.LogWarning("Acesso negado à categoria {CategoriaId} para o usuário {UserId}", id, userId);
                 return RetornaErroProcessamento<CategoriaDTO>("Você não tem acesso a essa categoria!");
+            }
 
             return CategoriaDTO.ToDto(categoria);
         }
@@ -138,93 +207,120 @@ namespace Fin.Application.Services
                 async () => await _repository.GetByIdAsync(categoriaId, userId)
                 );
 
-            if(categoria == null)
+            if (categoria == null)
+            {
+                _logger.LogWarning("Tentativa de atualizar categoria inexistente {CategoriaId} pelo usuário {UserId}", categoriaId, userId);
                 return RetornaErroProcessamento<CategoriaDTO>("Categoria não encontrada!");
+            }
 
             if (categoria.IsDefault)
             {
-                if(AtualizacaoInvalida(categoria, categoriaDTO))
+                if (TentouAlterarNomeOuTipoPadrao(categoria, categoriaDTO))
+                {
+                    _logger.LogWarning("Tentativa inválida de alterar nome/tipo da categoria padrão {CategoriaId} pelo usuário {UserId}", categoriaId, userId);
                     return RetornaErroProcessamento<CategoriaDTO>("Não é possivel atualizar o nome ou tipo de uma categoria padrão!");
-
-                if (!string.IsNullOrEmpty(categoriaDTO.IconId) && categoria.Icone.Id != categoriaDTO.IconId)
-                {
-                    var result = await AtualizarValorPersonalizadoAsync<IconeCategoriaUsuario>(
-                                    userId,
-                                    categoria.Id,
-                                    categoriaDTO.IconId,
-                                    _repository.GetIconsByUsuarioAsync,
-                                    _repository.DeleteIconCategoriaUsuario,
-                                    _repository.SalvaIconePersonalizado,
-                                    (userId, categoriaId, iconId) => new IconeCategoriaUsuario
-                                    {
-                                        UserId = userId,
-                                        CategoriaId = categoriaId,
-                                        IconId = iconId
-                                    });
-
-                    if (!result)
-                        return RetornaErroProcessamento<CategoriaDTO>("Houve um problema ao atualizar a categoria!");
                 }
 
-                if (!string.IsNullOrEmpty(categoriaDTO.CorId) && categoria.Cor.Id != categoriaDTO.CorId)
-                {
-                    var result = await AtualizarValorPersonalizadoAsync<CorCategoriaUsuario>(
-                                    userId,
-                                    categoria.Id,
-                                    categoriaDTO.CorId,
-                                    _repository.GetCorByUsuarioAsync,
-                                    _repository.DeleteCorPersonalizadaAsync,
-                                    _repository.SalvaCorPersonalizadaAsync,
-                                    (userId, categoriaId, corId) => new CorCategoriaUsuario
-                                    {
-                                        UserId = userId,
-                                        CategoriaId = categoriaId,
-                                        CorId = corId
-                                    });
-                    if (!result)
-                        return RetornaErroProcessamento<CategoriaDTO>("Houve um problema ao atualizar a categoria!");
-                }
-            } else
+                var atualizado = await ExecuteAsync(() =>
+                    _unitOfWork.ExecuteInTransactionAsync(async () =>
+                    {
+                        if (!string.IsNullOrWhiteSpace(categoriaDTO.IconId))
+                        {
+                            var iconResult = categoriaDTO.IconId == categoria.IconId
+                                ? await ExecuteAsync(() => _repository.RemoverIconePersonalizadoAsync(userId, categoria.Id))
+                                : categoria.Icone?.Id == categoriaDTO.IconId
+                                    || await ExecuteAsync(() => _repository.UpsertIconePersonalizadoAsync(userId, categoria.Id, categoriaDTO.IconId));
+
+                            if (!iconResult)
+                                return RetornaErroProcessamento<bool>("Houve um problema ao atualizar a categoria!");
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(categoriaDTO.CorId))
+                        {
+                            var corResult = categoriaDTO.CorId == categoria.CorId
+                                ? await ExecuteAsync(() => _repository.RemoverCorPersonalizadaAsync(userId, categoria.Id))
+                                : categoria.Cor?.Id == categoriaDTO.CorId
+                                    || await ExecuteAsync(() => _repository.UpsertCorPersonalizadaAsync(userId, categoria.Id, categoriaDTO.CorId));
+
+                            if (!corResult)
+                                return RetornaErroProcessamento<bool>("Houve um problema ao atualizar a categoria!");
+                        }
+
+                        return true;
+                    }));
+
+                if (!atualizado)
+                    return null;
+            }
+            else
             {
+                if (categoria.UserId != userId)
+                {
+                    _logger.LogWarning("Tentativa não autorizada de atualizar categoria {CategoriaId} pelo usuário {UserId}", categoriaId, userId);
+                    return RetornaErroProcessamento<CategoriaDTO>("Você não tem permissão para atualizar esta categoria.");
+                }
+
+                var targetName = string.IsNullOrWhiteSpace(categoriaDTO.Name) ? categoria.Name : categoriaDTO.Name;
+                var targetType = categoriaDTO.Type ?? categoria.Type;
+
+                if (targetType != categoria.Type)
+                {
+                    var hasTransactions = await ExecuteAsync(
+                        async () => await _transacaoRepository.TransactionsExistsByCategoryAsync(userId, categoriaId));
+
+                    if (_notificador.TemNotificacao())
+                        return null;
+
+                    if (hasTransactions)
+                    {
+                        _logger.LogWarning("Alteração de tipo da categoria {CategoriaId} bloqueada por possuir transações associadas [UserId: {UserId}]", categoriaId, userId);
+                        return RetornaErroProcessamento<CategoriaDTO>("Não é possível alterar o tipo de uma categoria associada a transações.");
+                    }
+                }
+
+                if (!string.Equals(targetName, categoria.Name, StringComparison.OrdinalIgnoreCase) || targetType != categoria.Type)
+                {
+                    var duplicada = await ExecuteAsync(
+                        async () => await _repository.GetCategoryByNameAndUserIdAsync(userId, targetName, targetType));
+
+                    if (_notificador.TemNotificacao())
+                        return null;
+
+                    if (duplicada is not null && duplicada.Id != categoria.Id)
+                    {
+                        var isHidden = await ExecuteAsync(
+                            async () => await _repository.IsCategoryHiddenAsync(userId, duplicada.Id));
+
+                        if (!isHidden)
+                        {
+                            _logger.LogWarning("Atualização da categoria {CategoriaId} bloqueada por duplicidade [Tipo: {Tipo}, UserId: {UserId}]", categoriaId, targetType, userId);
+                            return RetornaErroProcessamento<CategoriaDTO>("Categoria já existe para este usuário.");
+                        }
+                    }
+                }
+
                 var result = await ExecuteAsync(
                     async () => await _repository.UpdateAsync(_mapper.Map(categoriaDTO, categoria))
                     );
 
                 if (!result)
+                {
+                    _logger.LogError("Falha ao atualizar categoria {CategoriaId} para o usuário {UserId}", categoriaId, userId);
                     return RetornaErroProcessamento<CategoriaDTO>("Houve um problema ao atualizar a categoria!");
+                }
             }
-            return CategoriaDTO.ToDto(categoria);
-        }
 
-        private bool AtualizacaoInvalida(Categoria categoria, CategoriaUpdateDTO categoriaDTO)
-                        => categoria.Name != categoriaDTO.Name || categoria.Type != categoriaDTO.Type;
+            _logger.LogInformation("Categoria atualizada {CategoriaId} para o usuário {UserId} [IsDefault: {IsDefault}]", categoria.Id, userId, categoria.IsDefault);
 
-        private async Task<bool> AtualizarValorPersonalizadoAsync<T>(
-            string userId,
-            string categoriaId,
-            string novoValor,
-            Func<string, string, Task<T>> getExistente,
-            Func<T, Task<bool>> delete,
-            Func<T, Task<bool>> salvar,
-            Func<string, string, string, T> factory
-        )
-        {
-            var existente = await ExecuteAsync(
-                async () => await getExistente(userId, categoriaId)
+            var atualizada = await ExecuteAsync(
+                async () => await _repository.GetByIdAsync(categoriaId, userId)
                 );
-            if (existente != null)
-            {
-                var deleted = await ExecuteAsync(
-                    async () => await delete(existente)
-                    );
 
-                if (!deleted)
-                    return false;
-            }
-
-            var novo = factory(userId, categoriaId, novoValor);
-            return await ExecuteAsync(async () => await salvar(novo));
+            return CategoriaDTO.ToDto(atualizada ?? categoria);
         }
 
+        private static bool TentouAlterarNomeOuTipoPadrao(Categoria categoria, CategoriaUpdateDTO categoriaDTO)
+            => (!string.IsNullOrWhiteSpace(categoriaDTO.Name) && categoriaDTO.Name != categoria.Name)
+               || (categoriaDTO.Type.HasValue && categoriaDTO.Type.Value != categoria.Type);
     }
 }

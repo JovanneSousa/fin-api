@@ -1,4 +1,6 @@
-﻿namespace Fin.Api.Configuration
+﻿using Fin.API.Middlewares;
+
+namespace Fin.Api.Configuration
 {
     public static class CorsConfig
     {
@@ -13,8 +15,6 @@
             if (allowedOrigin == null || allowedOrigin.Length == 0)
                 throw new InvalidOperationException("Nenhuma origem configurada em 'MEU_APP'");
 
-            Console.WriteLine(allowedOrigin);
-
             services.AddCors(o =>
             {
                 o.AddPolicy("Production", policy =>
@@ -23,7 +23,8 @@
                         .WithOrigins(allowedOrigin)
                         .AllowAnyMethod()
                         .AllowCredentials()
-                        .AllowAnyHeader();
+                        .AllowAnyHeader()
+                        .WithExposedHeaders(CorrelationIdMiddleware.CorrelationHeader);
                 });
             });
 
