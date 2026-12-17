@@ -4,6 +4,7 @@ using Fin.Api.Configuration;
 using Fin.Api.Configuration.Swagger;
 using Fin.API.Configuration;
 using Fin.API.Handlers;
+using Fin.API.Middlewares;
 using Fin.Application.Mapper;
 using Jovanne.Jwks.Client;
 using Serilog;
@@ -33,6 +34,8 @@ await builder.Services
     .AddRabbitConfiguration(builder.Configuration);
 
 var app = builder.Build();
+
+app.UseMiddleware<CorrelationIdMiddleware>();
 
 app.UseSerilogRequestLogging(options =>
 {
@@ -77,6 +80,7 @@ app.UseCors("Production");
 // app.UseHttpsRedirection();
 
 app.UseAuthentication();
+app.UseMiddleware<UserLogContextMiddleware>();
 app.UseAuthorization();
 
 app.MapControllers();
