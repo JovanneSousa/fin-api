@@ -52,15 +52,33 @@ namespace Fin.Application.Services
                 async () => await _repository.GetSaldoTotal(userId, inicioProximoMes));
         }
 
-        public async Task<IEnumerable<TransacaoDTO>> ListTransactionsAsync(string userId)
-            => _mapper.Map<IEnumerable<TransacaoDTO>>(
-                await ExecuteAsync(
-                    async () => await _repository.GetAllAsync(userId)));
+        private const int DefaultPageSize = 50;
+        private const int MaxPageSize = 200;
+
+        public async Task<PagedResultDTO<TransacaoDTO>> ListTransactionsAsync(string userId, int page = 1, int pageSize = DefaultPageSize)
+        {
+            var normalizedPage = Math.Max(1, page);
+            var normalizedPageSize = Math.Clamp(pageSize, 1, MaxPageSize);
+
+            var pagedResult = await ExecuteAsync(
+                async () => await _repository.GetPagedAsync(userId, normalizedPage, normalizedPageSize));
+
+            if (_notificador.TemNotificacao() || pagedResult.Items is null)
+                return null;
+
+            return new PagedResultDTO<TransacaoDTO>
+            {
+                Items = _mapper.Map<IEnumerable<TransacaoDTO>>(pagedResult.Items) ?? Enumerable.Empty<TransacaoDTO>(),
+                Page = normalizedPage,
+                PageSize = normalizedPageSize,
+                TotalCount = pagedResult.TotalCount
+            };
+        }
 
         public async Task<TransacaoDTO> GetTransactionAsync(string id, string userId)
         {
             var transacao = await ExecuteAsync(
-                async () => await _repository.GetByIdAsync(id, userId)
+                async () => await _repository.GetByIdAsync(id, userId, asNoTracking: true)
                 );
 
             if (transacao == null)

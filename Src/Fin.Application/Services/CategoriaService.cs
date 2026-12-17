@@ -5,16 +5,22 @@ using Fin.Application.Interfaces.Repositories;
 using Fin.Application.Interfaces.Services;
 using Fin.Application.Notificacoes;
 using Fin.Domain.Models;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
 namespace Fin.Application.Services
 {
     public class CategoriaService : BaseService, ICategoriaService
     {
+        private const string IconesCacheKey = "fin:catalogo:icones";
+        private const string CoresCacheKey = "fin:catalogo:cores";
+        private static readonly TimeSpan CatalogoCacheDuration = TimeSpan.FromHours(1);
+
         private readonly ICategoriaRepository _repository;
         private readonly ITransacaoRepository _transacaoRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly IMapper _mapper;
+        private readonly IMemoryCache _cache;
 
         public CategoriaService(
             ICategoriaRepository repository,
@@ -22,6 +28,7 @@ namespace Fin.Application.Services
             IUnitOfWork unitOfWork,
             INotificador notificador,
             IMapper mapper,
+            IMemoryCache cache = null,
             ILogger<CategoriaService> logger = null
             ) : base(notificador, logger)
         {
@@ -29,6 +36,7 @@ namespace Fin.Application.Services
             _transacaoRepository = transacaoRepository;
             _unitOfWork = unitOfWork;
             _mapper = mapper;
+            _cache = cache;
         }
 
         public async Task<IEnumerable<CategoriaDTO>> ListCategoriasAsync(string userId)
@@ -144,18 +152,30 @@ namespace Fin.Application.Services
 
         public async Task<IEnumerable<IconDTO>> ListarIconesAsync()
         {
+            if (_cache is not null && _cache.TryGetValue(IconesCacheKey, out IList<IconDTO> cachedIcons) && cachedIcons is not null)
+                return cachedIcons;
+
             var icons = await ExecuteAsync(
                 async () => await _repository.GetAllIconsAsync()
                 );
+
+            if (_cache is not null && !_notificador.TemNotificacao() && icons is { Count: > 0 })
+                _cache.Set(IconesCacheKey, icons, CatalogoCacheDuration);
 
             return icons ?? new List<IconDTO>();
         }
 
         public async Task<IEnumerable<CorDTO>> ListarCoresAsync()
         {
+            if (_cache is not null && _cache.TryGetValue(CoresCacheKey, out IList<CorDTO> cachedCores) && cachedCores is not null)
+                return cachedCores;
+
             var cores = await ExecuteAsync(
                 async () => await _repository.GetAllCorAsync()
                 );
+
+            if (_cache is not null && !_notificador.TemNotificacao() && cores is { Count: > 0 })
+                _cache.Set(CoresCacheKey, cores, CatalogoCacheDuration);
 
             return cores ?? new List<CorDTO>();
         }
@@ -163,7 +183,7 @@ namespace Fin.Application.Services
         public async Task<CategoriaDTO> ObterCategoriaId(string id, string userId)
         {
             var categoria = await ExecuteAsync(
-                async () => await _repository.GetByIdAsync(id, userId)
+                async () => await _repository.GetByIdAsync(id, userId, asNoTracking: true)
                 );
 
             if (categoria == null)

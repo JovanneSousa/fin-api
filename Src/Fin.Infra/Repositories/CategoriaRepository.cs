@@ -13,23 +13,33 @@ namespace Fin.Infra.Repositories
         {
         }
 
-        public async Task<Categoria> GetByIdAsync(string id, string userId)
+        public async Task<Categoria> GetByIdAsync(string id, string userId, bool asNoTracking = false)
             => await ExecuteAsync(async () =>
-                    await _context.Categories
-                        .Where(c => c.Id == id)
-                        .Include(c => c.IconePadrao)
-                        .Include(c => c.IconeCategoriaUsuario
-                            .Where(c => c.UserId == userId))
-                            .ThenInclude(c => c.Icone)
-                        .Include(c => c.CorPadrao)
-                            .Include(c => c.CorCategoriaUsuarios
-                                .Where(c => c.UserId == userId))
-                                .ThenInclude(c => c.Cor)
-                        .FirstOrDefaultAsync());
+            {
+                IQueryable<Categoria> query = _context.Categories;
+
+                if (asNoTracking)
+                    query = query.AsNoTracking();
+
+                return await query
+                    .AsSplitQuery()
+                    .Where(c => c.Id == id)
+                    .Include(c => c.IconePadrao)
+                    .Include(c => c.IconeCategoriaUsuario
+                        .Where(c => c.UserId == userId))
+                        .ThenInclude(c => c.Icone)
+                    .Include(c => c.CorPadrao)
+                    .Include(c => c.CorCategoriaUsuarios
+                        .Where(c => c.UserId == userId))
+                        .ThenInclude(c => c.Cor)
+                    .FirstOrDefaultAsync();
+            });
 
         public async Task<IEnumerable<CategoriaDTO>> GetAllAsync(string userId)
             => await ExecuteAsync(
                 async () => await _context.Categories
+                                .AsNoTracking()
+                                .AsSplitQuery()
                                 .Where(c => (c.UserId == userId || c.IsDefault) &&  
                                     !_context.UserHiddenCategories
                                         .Any(h => h.UserId == userId && h.CategoryId == c.Id))
@@ -42,7 +52,6 @@ namespace Fin.Infra.Repositories
                                             .Where(c => c.UserId == userId))
                                             .ThenInclude(c => c.Cor)
                                 .Select(c => CategoriaDTO.ToDto(c))
-                                .AsNoTracking()
                                 .ToListAsync());
 
         public async Task<Categoria> AddAsync(Categoria categoria)
@@ -100,6 +109,7 @@ namespace Fin.Infra.Repositories
         public async Task<IList<IconDTO>> GetAllIconsAsync()
             => await ExecuteAsync(
                 async () => await _context.Icon
+                                .AsNoTracking()
                                 .OrderBy(i => i.Name)
                                 .Select(i => IconDTO.ToDto(i))
                                 .ToListAsync());
@@ -107,6 +117,7 @@ namespace Fin.Infra.Repositories
         public async Task<IList<CorDTO>> GetAllCorAsync()
             => await ExecuteAsync(
                 async () => await _context.Cor
+                                .AsNoTracking()
                                 .Select(c => CorDTO.ToDto(c))
                                 .ToListAsync());
 

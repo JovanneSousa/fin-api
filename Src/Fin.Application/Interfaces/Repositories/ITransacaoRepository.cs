@@ -5,10 +5,10 @@ namespace Fin.Application.Interfaces.Repositories
 {
     public interface ITransacaoRepository
     {
-        public Task<Transacao> GetByIdAsync(string id, string userId);
+        public Task<Transacao> GetByIdAsync(string id, string userId, bool asNoTracking = false);
         public Task<List<Transacao>> GetByParentTransactionId(string parentTrancationId);
         Task<bool> TransactionsExistsByCategoryAsync(string userId, string categoryId);
-        public Task<IEnumerable<Transacao>> GetAllAsync(string userId);
+        Task<(IEnumerable<Transacao> Items, int TotalCount)> GetPagedAsync(string userId, int page, int pageSize);
         Task<IEnumerable<Transacao>> GetByPeriodAsync(string userId, DateTime startDate, DateTime endDate);
         Task<List<SaldoMensalDTO>> GetValuesByMonth(string userId, DateTime dataInicial, DateTime dataFinal);
         public Task<bool> AddAsync(Transacao transaction);

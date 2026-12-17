@@ -14,6 +14,7 @@ namespace Fin.Api.Configuration
     {
         public static IServiceCollection AddDiConfig(this IServiceCollection services)
         {
+            services.AddMemoryCache();
             services.AddScoped<IUnitOfWork, UnitOfWork>();
             services.AddScoped<ITransacaoRepository, TransacaoRepository>();
             services.AddScoped<ITransacaoService, TransactionService>();
