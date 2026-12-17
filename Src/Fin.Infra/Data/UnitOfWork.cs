@@ -2,6 +2,8 @@ using Fin.Application.Interfaces;
 using Fin.Application.Notificacoes;
 using Fin.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
 namespace Fin.Infra.Data
@@ -10,11 +12,16 @@ namespace Fin.Infra.Data
     {
         private readonly ApiDbContext _context;
         private readonly INotificador _notificador;
+        private readonly ILogger<UnitOfWork> _logger;
 
-        public UnitOfWork(ApiDbContext context, INotificador notificador)
+        public UnitOfWork(
+            ApiDbContext context,
+            INotificador notificador,
+            ILogger<UnitOfWork> logger = null)
         {
             _context = context;
             _notificador = notificador;
+            _logger = logger ?? NullLogger<UnitOfWork>.Instance;
         }
 
         public async Task<bool> CommitAsync(CancellationToken cancellationToken = default)
@@ -62,6 +69,9 @@ namespace Fin.Infra.Data
                     {
                         await transaction.RollbackAsync(cancellationToken);
                         _context.ChangeTracker.Clear();
+                        _logger.LogWarning(
+                            "Transação revertida devido a {QuantidadeNotificacoes} notificação(ões) de negócio",
+                            _notificador.ObterNotificacoes().Count);
                         return result;
                     }
 
