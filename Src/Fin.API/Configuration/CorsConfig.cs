@@ -1,4 +1,6 @@
-﻿namespace Fin.Api.Configuration
+﻿using Fin.API.Middlewares;
+
+namespace Fin.Api.Configuration
 {
     public static class CorsConfig
     {
@@ -23,7 +25,8 @@
                         .WithOrigins(allowedOrigin)
                         .AllowAnyMethod()
                         .AllowCredentials()
-                        .AllowAnyHeader();
+                        .AllowAnyHeader()
+                        .WithExposedHeaders(CorrelationIdMiddleware.CorrelationHeader);
                 });
             });
 
