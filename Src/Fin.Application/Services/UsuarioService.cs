@@ -4,6 +4,7 @@ using Fin.Application.Notificacoes;
 using Fin.Domain.Models;
 using Fin.Application.Interfaces.Repositories;
 using Fin.Application.Interfaces.Services;
+using Microsoft.Extensions.Logging;
 
 namespace Fin.Application.Services
 {
@@ -15,9 +16,10 @@ namespace Fin.Application.Services
         public UsuarioService(
             IUsuarioRepository usuarioRepository,
             INotificador notificador,
-            IMapper mapper
+            IMapper mapper,
+            ILogger<UsuarioService> logger = null
             )
-            : base(notificador)
+            : base(notificador, logger)
         {
             _usuarioRepository = usuarioRepository;
             _mapper = mapper;
@@ -30,7 +32,12 @@ namespace Fin.Application.Services
                 );
 
             if (!result)
+            {
+                _logger.LogError("Falha ao persistir usuário {UsuarioId}", usuario?.Id);
                 return RetornaErroProcessamento<bool>("Erro ao salvar usuario!");
+            }
+
+            _logger.LogInformation("Usuário criado {UsuarioId}", usuario.Id);
 
             return true;
         }
@@ -41,7 +48,10 @@ namespace Fin.Application.Services
                 async () => await _usuarioRepository.GetUsuarioByIdAsync(id)
                 );
             if (user == null)
+            {
+                _logger.LogWarning("Usuário {UsuarioId} não encontrado", id);
                 return RetornaErroProcessamento<UsuarioDTO>("Usuario não encontrado!");
+            }
 
             return _mapper.Map<UsuarioDTO>(user);
         }
