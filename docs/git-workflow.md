@@ -51,9 +51,14 @@ flowchart LR
 
 ---
 
-## 2. Convenção de Mensagens de Commit
+## 2. Convenção de Mensagens de Commit e Commits Atômicos
 
-Adotamos **Conventional Commits** em português, no modo imperativo ou gerúndio consistente, sem ponto final no título:
+Adotamos **Conventional Commits** em português, no modo imperativo ou gerúndio consistente, sem ponto final no título, combinados com a prática obrigatória de **commits atômicos**:
+
+### Regra de Commits Atômicos
+- **Uma responsabilidade coesa por commit:** cada commit deve representar uma única mudança lógica completa (ex.: separar um `refactor`, um `fix`, uma `migration` ou uma atualização de `docs` em commits distintos quando não forem estritamente acoplados).
+- **Estado sempre compilável e testável:** nenhum commit intermediário deve deixar a solution quebrando build (`dotnet build`) ou testes (`dotnet test`).
+- **Facilidade de revisão e reversão:** commits pequenos e focados simplificam o code review (humano e por agentes de IA), tornam o `git bisect` confiável e permitem reverter uma alteração isolada (`git revert`) sem desfazer trabalho não relacionado.
 
 ```text
 <tipo>(<escopo>): <descrição curta e objetiva>
