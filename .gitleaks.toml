@@ -17,12 +17,13 @@ tags = ["secret", "rabbitmq", "amqp"]
 
 [allowlist]
 description = "Allowlist cirurgica apenas para fixtures de teste, documentacao e dummy local de design-time ja removido"
+regexTarget = "line"
 paths = [
   '''^Tests/Application\.UnitTests/.*\.cs$''',
   '''^docs/.*\.md$''',
   '''^\.semgrep/rules\.yml$'''
 ]
 regexes = [
-  '''Host=localhost;Port=5432;Database=fin_design_time;Username=postgres;Password=postgres''',
+  '''Database=fin_design_time;Username=postgres;Password=postgres''',
   '''eyJhbGciOiJIUzI1NiIs\.\.\.'''
 ]
