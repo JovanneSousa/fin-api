@@ -8,7 +8,7 @@ COPY Src/ ./Src/
 RUN dotnet restore Src/Fin.API/Fin.API.csproj
 RUN dotnet publish Src/Fin.API/Fin.API.csproj -c Release -o /app/publish /p:UseAppHost=false --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 WORKDIR /app
 
 COPY --from=api-build /app/publish .
