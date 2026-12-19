@@ -13,7 +13,6 @@ WORKDIR /app
 
 COPY --from=api-build /app/publish .
 
-ENV ASPNETCORE_ENVIRONMENT=Production
 ENV ASPNETCORE_URLS=http://+:8080
 
 EXPOSE 8080
