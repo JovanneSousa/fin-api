@@ -21,9 +21,9 @@ namespace Fin.Api.Configuration
                 {
                     policy
                         .WithOrigins(allowedOrigin)
-                        .AllowAnyMethod()
+                        .WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+                        .WithHeaders("Authorization", "Content-Type", "Accept", CorrelationIdMiddleware.CorrelationHeader)
                         .AllowCredentials()
-                        .AllowAnyHeader()
                         .WithExposedHeaders(CorrelationIdMiddleware.CorrelationHeader);
                 });
             });
