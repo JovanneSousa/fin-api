@@ -5,8 +5,8 @@ using Fin.Application.Services;
 using Fin.Application.Interfaces;
 using Fin.Application.Interfaces.Repositories;
 using Fin.Application.Interfaces.Services;
+using Fin.API.Extensions;
 using Fin.Application.Notificacoes;
-using Jovanne.Jwks.Client.Extensions;
 
 namespace Fin.Api.Configuration
 {
@@ -24,8 +24,6 @@ namespace Fin.Api.Configuration
             services.AddScoped<IUser, AspNetUser>();
             services.AddScoped<IUsuarioRepository, UsuarioRepository>();
             services.AddScoped<IUsuarioService, UsuarioService>();
-
-            services.AddHostedService<RegistroUsuarioIntegrationHandler>();
 
             services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
 
