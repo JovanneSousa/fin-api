@@ -23,8 +23,14 @@ namespace Fin.Infra.Data
 
             var connectionString =
                 configuration.GetConnectionString("DefaultConnection")
-                ?? Environment.GetEnvironmentVariable("DEFAULT_CONNECTION")
-                ?? "Host=localhost;Port=5432;Database=fin_design_time;Username=postgres;Password=postgres";
+                ?? Environment.GetEnvironmentVariable("DEFAULT_CONNECTION");
+
+            if (string.IsNullOrWhiteSpace(connectionString))
+            {
+                throw new InvalidOperationException(
+                    "Connection string não configurada para design-time. " +
+                    "Configure 'ConnectionStrings:DefaultConnection' via User Secrets ou a variável de ambiente 'DEFAULT_CONNECTION'.");
+            }
 
             var optionsBuilder = new DbContextOptionsBuilder<ApiDbContext>();
             optionsBuilder.UseNpgsql(connectionString);

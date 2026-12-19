@@ -1,0 +1,52 @@
+rules:
+  - id: fin-no-known-proxies-clear
+    message: >
+      Nao limpe KnownProxies ou KnownIPNetworks em ForwardedHeadersOptions.
+      Isso permite IP spoofing via X-Forwarded-For e bypass do Rate Limiting (CWE-290 / CWE-348).
+      Configure proxies/redes explicitamente em SecuritySettings:TrustedProxies ou TrustedNetworks.
+    severity: ERROR
+    languages: [csharp]
+    pattern-either:
+      - pattern: $OPTS.KnownProxies.Clear();
+      - pattern: $OPTS.KnownIPNetworks.Clear();
+    metadata:
+      cwe: "CWE-290: Authentication Bypass by Spoofing"
+      owasp: "A07:2021 - Identification and Authentication Failures"
+
+  - id: fin-no-ef-raw-sql-interpolation
+    message: >
+      Possivel SQL Injection: evite interpolacao de strings em FromSqlRaw / ExecuteSqlRaw (CWE-89).
+      Utilize FromSqlInterpolated, ExecuteSqlInterpolated ou consultas LINQ parametrizadas.
+    severity: ERROR
+    languages: [csharp]
+    pattern-either:
+      - pattern: $DB.FromSqlRaw($"...")
+      - pattern: $DB.ExecuteSqlRaw($"...")
+      - pattern: $DB.ExecuteSqlRawAsync($"...", ...)
+    metadata:
+      cwe: "CWE-89: SQL Injection"
+      owasp: "A03:2021 - Injection"
+
+  - id: fin-no-insecure-jwt-validation
+    message: >
+      Configuracao insegura de validacao JWT detectada (alg=none ou assinatura desabilitada) (CWE-347).
+    severity: ERROR
+    languages: [csharp]
+    pattern-either:
+      - pattern: RequireSignedTokens = false
+      - pattern: ValidateIssuerSigningKey = false
+      - pattern: SecurityAlgorithms.None
+    metadata:
+      cwe: "CWE-347: Improper Verification of Cryptographic Signature"
+      owasp: "A07:2021 - Identification and Authentication Failures"
+
+  - id: fin-no-allow-any-origin-cors
+    message: >
+      CORS permissivo com AllowAnyOrigin() detectado (CWE-942).
+      Utilize WithOrigins(...) com allowlist explicita via configuracao MEU_APP.
+    severity: ERROR
+    languages: [csharp]
+    pattern: $POLICY.AllowAnyOrigin()
+    metadata:
+      cwe: "CWE-942: Permissive Cross-domain Policy with Untrusted Domains"
+      owasp: "A05:2021 - Security Misconfiguration"

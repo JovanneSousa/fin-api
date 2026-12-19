@@ -14,6 +14,8 @@ var builder = WebApplication.CreateBuilder(args);
 
 var configuration = builder.Configuration;
 
+builder.AddSecurityConfig();
+
 builder.Services
     .AddApiConfig()
     .AddDiConfig()
@@ -35,6 +37,8 @@ await builder.Services
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
+app.UseSecurityHeaders();
 app.UseMiddleware<CorrelationIdMiddleware>();
 
 app.UseSerilogRequestLogging(options =>
@@ -81,6 +85,7 @@ app.UseCors("Production");
 
 app.UseAuthentication();
 app.UseMiddleware<UserLogContextMiddleware>();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();
