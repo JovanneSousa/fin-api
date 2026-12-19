@@ -170,5 +170,55 @@ namespace Application.UnitTests
         }
 
         #endregion
+
+        #region GarantirUsuarioAsync (JIT Provisioning) Tests
+
+        [Fact]
+        public async Task GarantirUsuarioAsync_DadosValidos_DeveChamarUpsertERetornarTrue()
+        {
+            Usuario? captured = null;
+            _usuarioRepositoryMock
+                .Setup(repo => repo.UpsertUsuarioAsync(It.IsAny<Usuario>(), It.IsAny<CancellationToken>()))
+                .Callback<Usuario, CancellationToken>((u, _) => captured = u)
+                .ReturnsAsync(true);
+
+            var result = await _service.GarantirUsuarioAsync("sub-123", "  Maria Silva  ", "  maria@teste.com  ");
+
+            Assert.True(result);
+            Assert.NotNull(captured);
+            Assert.Equal("sub-123", captured!.Id);
+            Assert.Equal("Maria Silva", captured.Nome);
+            Assert.Equal("maria@teste.com", captured.Email);
+        }
+
+        [Fact]
+        public async Task GarantirUsuarioAsync_IdVazio_DeveRetornarFalseSemChamarRepositorio()
+        {
+            var result = await _service.GarantirUsuarioAsync("  ", "Nome", "email@teste.com");
+
+            Assert.False(result);
+            _usuarioRepositoryMock.Verify(
+                repo => repo.UpsertUsuarioAsync(It.IsAny<Usuario>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+
+        [Fact]
+        public async Task GarantirUsuarioAsync_NomeVazio_DeveUsarIdComoFallback()
+        {
+            Usuario? captured = null;
+            _usuarioRepositoryMock
+                .Setup(repo => repo.UpsertUsuarioAsync(It.IsAny<Usuario>(), It.IsAny<CancellationToken>()))
+                .Callback<Usuario, CancellationToken>((u, _) => captured = u)
+                .ReturnsAsync(true);
+
+            var result = await _service.GarantirUsuarioAsync("m2m-client", "", null!);
+
+            Assert.True(result);
+            Assert.NotNull(captured);
+            Assert.Equal("m2m-client", captured!.Nome);
+            Assert.Equal(string.Empty, captured.Email);
+        }
+
+        #endregion
     }
 }

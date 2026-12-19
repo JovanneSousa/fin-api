@@ -1,12 +1,10 @@
 using System.Security.Claims;
-using Configuration;
 using Fin.Api.Configuration;
 using Fin.Api.Configuration.Swagger;
 using Fin.API.Configuration;
 using Fin.API.Handlers;
 using Fin.API.Middlewares;
 using Fin.Application.Mapper;
-using Jovanne.Jwks.Client;
 using Serilog;
 using Serilog.Events;
 
@@ -22,7 +20,7 @@ builder.Services
     .AddSwaggerConfig()
     .AddDbContextConfig(configuration, builder.Environment)
     .AddCorsConfig(configuration)
-    .AddJovanneJwksClient(configuration, builder.Environment.IsDevelopment())
+    .AddOidcAuthConfig(configuration, builder.Environment)
     .AddSerilogConfig(builder.Host, configuration, builder.Environment)
     .AddAutoMapper(cfg =>
     {
@@ -31,9 +29,6 @@ builder.Services
 builder.Services
     .AddProblemDetails()
     .AddExceptionHandler<GlobalExceptionHandler>();
-
-await builder.Services
-    .AddRabbitConfiguration(builder.Configuration);
 
 var app = builder.Build();
 
@@ -87,6 +82,7 @@ app.UseAuthentication();
 app.UseMiddleware<UserLogContextMiddleware>();
 app.UseRateLimiter();
 app.UseAuthorization();
+app.UseMiddleware<UserJitProvisioningMiddleware>();
 
 app.MapControllers();
 

@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Fin.Application.http.RequestDTO;
 using Fin.Application.Interfaces.Services;
-using Jovanne.Jwks.Client.Extensions;
+using Fin.API.Extensions;
 
 namespace Fin.Api.Controllers
 {
