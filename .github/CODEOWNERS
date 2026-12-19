@@ -1,0 +1,10 @@
+# Revisao obrigatoria em arquivos criticos de seguranca, autenticacao e CI/CD
+/.github/ @JovanneSousa
+/.gitleaks.toml @JovanneSousa
+/.semgrep/ @JovanneSousa
+/Dockerfile @JovanneSousa
+/Directory.Build.props @JovanneSousa
+/Src/Fin.API/Configuration/ @JovanneSousa
+/Src/Fin.API/Controllers/ @JovanneSousa
+/Src/Fin.API/Handlers/ @JovanneSousa
+/Src/Fin.API/Program.cs @JovanneSousa
