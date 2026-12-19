@@ -1,5 +1,39 @@
+# Build
 bin/
 obj/
-.vs/
 out/
+
+# Visual Studio & IDE
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
 Properties/
+
+# User secrets & sensitive files
+secrets.json
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.pem
+*.key
+appsettings.Production.json
+appsettings.Local.json
+appsettings.*.local.json
+
+# Test & Security Scan Outputs
+TestResults/
+*.sarif
+*.trx
+coverage.*
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db

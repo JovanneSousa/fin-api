@@ -134,7 +134,7 @@ dotnet test fin-api.sln
 dotnet tool run dotnet-ef database update --project Src/Fin.Infra --startup-project Src/Fin.API
 
 # Build da imagem Docker (porta 8080)
-docker build -f DockerFile -t fin-api .
+docker build -f Dockerfile -t fin-api .
 ```
 
 ---
