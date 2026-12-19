@@ -1,0 +1,29 @@
+title = "Fin-API Security Gate - Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "fin-dotnet-connection-string-password"
+description = "Connection string .NET/PostgreSQL com senha hardcoded"
+regex = '''(?i)(?:Server|Host|Data Source|Database|User Id|Username|Uid|Initial Catalog)\s*=[^;\r\n]+;\s*(?:Password|Pwd)\s*=\s*[^;"'\s\$\{]{6,}'''
+tags = ["secret", "database", "dotnet"]
+
+[[rules]]
+id = "fin-amqp-connection-string-password"
+description = "URL AMQP/RabbitMQ com credenciais hardcoded"
+regex = '''(?i)amqps?://[^:\s/@"']+:[^@\s"']{4,}@[^\s"']+'''
+tags = ["secret", "rabbitmq", "amqp"]
+
+[allowlist]
+description = "Allowlist cirurgica apenas para fixtures de teste, documentacao e dummy local de design-time ja removido"
+regexTarget = "line"
+paths = [
+  '''^Tests/Application\.UnitTests/.*\.cs$''',
+  '''^docs/.*\.md$''',
+  '''^\.semgrep/rules\.yml$'''
+]
+regexes = [
+  '''Database=fin_design_time;Username=postgres;Password=postgres''',
+  '''eyJhbGciOiJIUzI1NiIs\.\.\.'''
+]
