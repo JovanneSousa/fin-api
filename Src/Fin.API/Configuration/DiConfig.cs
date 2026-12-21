@@ -6,6 +6,7 @@ using Fin.Application.Interfaces;
 using Fin.Application.Interfaces.Repositories;
 using Fin.Application.Interfaces.Services;
 using Fin.API.Extensions;
+using Fin.API.Handlers;
 using Fin.Application.Notificacoes;
 
 namespace Fin.Api.Configuration
@@ -20,11 +21,20 @@ namespace Fin.Api.Configuration
             services.AddScoped<ITransacaoService, TransactionService>();
             services.AddScoped<ICategoriaRepository, CategoriaRepository>();
             services.AddScoped<ICategoriaService, CategoriaService>();
+            services.AddScoped<IWalletRepository, WalletRepository>();
+            services.AddScoped<IWalletService, WalletService>();
+            services.AddScoped<ITagRepository, TagRepository>();
+            services.AddScoped<ITagService, TagService>();
+            services.AddScoped<IInstallmentPlanRepository, InstallmentPlanRepository>();
+            services.AddScoped<IInstallmentService, InstallmentService>();
+            services.AddScoped<IRecurrenceRuleRepository, RecurrenceRuleRepository>();
+            services.AddScoped<IRecurrenceService, RecurrenceService>();
             services.AddScoped<INotificador, Notificador>();
             services.AddScoped<IUser, AspNetUser>();
             services.AddScoped<IUsuarioRepository, UsuarioRepository>();
             services.AddScoped<IUsuarioService, UsuarioService>();
 
+            services.AddHostedService<RecurrenceGenerationHostedService>();
             services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
 
             return services;

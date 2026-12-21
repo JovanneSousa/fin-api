@@ -36,6 +36,13 @@ namespace Fin.Api.Controllers
         public async Task<ActionResult<decimal>> GetSaldoAtual() =>
             CustomResponse(await _transacaoService.GetSaldoTotalAsync(UsuarioId));
 
+        [HttpGet("saldo-resumo")]
+        [ClaimsAuthorize("FIN:TRN_LER")]
+        [ProducesResponseType(typeof(ResponseSuccessDTO<BalanceSummaryResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
+        public async Task<ActionResult<BalanceSummaryResponse>> GetSaldoResumo([FromQuery] string? walletId = null) =>
+            CustomResponse(await _transacaoService.GetBalanceSummaryAsync(UsuarioId, walletId));
+
         /// <summary>
         /// Lista as transações do usuário autenticado de forma paginada.
         /// </summary>
@@ -103,8 +110,26 @@ namespace Fin.Api.Controllers
         [ClaimsAuthorize( "FIN:TRN_CRIAR")]
         [ProducesResponseType(typeof(ResponseSuccessDTO<TransacaoDTO>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
-        public async Task<ActionResult<TransacaoDTO>> Post([FromBody] TransactionRequest transacao)
-            => CustomResponse(await _transacaoService.CreateTransactionAsync(transacao, UsuarioId));
+        public async Task<ActionResult<TransacaoDTO>> Post(
+            [FromBody] TransactionRequest transacao,
+            [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey = null)
+            => CustomResponse(await _transacaoService.CreateTransactionAsync(transacao, UsuarioId, idempotencyKey));
+
+        [HttpPatch("{id}/settle")]
+        [ClaimsAuthorize("FIN:TRN_EDITAR")]
+        [ProducesResponseType(typeof(ResponseSuccessDTO<TransacaoDTO>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
+        public async Task<ActionResult<TransacaoDTO>> Settle(string id)
+            => CustomResponse(await _transacaoService.SettleTransactionAsync(id, UsuarioId));
+
+        [HttpPost("refund")]
+        [ClaimsAuthorize("FIN:TRN_CRIAR")]
+        [ProducesResponseType(typeof(ResponseSuccessDTO<TransacaoDTO>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
+        public async Task<ActionResult<TransacaoDTO>> CreateRefund(
+            [FromBody] CreateRefundRequest request,
+            [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey = null)
+            => CustomResponse(await _transacaoService.CreateRefundAsync(request, UsuarioId, idempotencyKey));
 
         /// <summary>
         /// Exclui uma transação específica.
