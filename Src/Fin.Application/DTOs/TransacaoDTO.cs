@@ -88,6 +88,18 @@ namespace Fin.Application.DTOs
         /// </summary>
         public string? ParentTransactionId { get; set; }
 
+        // Phase 0 additive fields
+        public TransactionNature Nature { get; set; }
+        public TransactionStatus Status { get; set; } = TransactionStatus.Settled;
+        public EntryOrigin Origin { get; set; } = EntryOrigin.ManualWeb;
+        public string? Competence { get; set; }
+        public string? WalletId { get; set; }
+        public string? InstallmentPlanId { get; set; }
+        public string? RecurrenceRuleId { get; set; }
+        public string? RelatedTransactionId { get; set; }
+        public List<TagResponse> Tags { get; set; } = new();
+        public List<string>? TagIds { get; set; }
+
         public bool ParcelaValida(int parcelas)
             => parcelas >= Fin.Domain.Models.Transacao.MinParcelas
                && parcelas <= Fin.Domain.Models.Transacao.MaxParcelas;
