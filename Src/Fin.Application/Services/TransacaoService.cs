@@ -8,6 +8,7 @@ using Fin.Application.Notificacoes;
 using Fin.Domain.Enums;
 using Fin.Domain.Models;
 using Fin.Domain.Validations;
+using Fin.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
 
 namespace Fin.Application.Services
@@ -20,6 +21,8 @@ namespace Fin.Application.Services
         private readonly IMapper _mapper;
         private readonly IWalletRepository? _walletRepository;
         private readonly ITagRepository? _tagRepository;
+        private readonly ICreditCardRepository? _creditCardRepository;
+        private readonly IInvoiceRepository? _invoiceRepository;
 
         public TransactionService(
             ITransacaoRepository repository,
@@ -29,7 +32,9 @@ namespace Fin.Application.Services
             IMapper mapper,
             ILogger<TransactionService> logger = null,
             IWalletRepository? walletRepository = null,
-            ITagRepository? tagRepository = null)
+            ITagRepository? tagRepository = null,
+            ICreditCardRepository? creditCardRepository = null,
+            IInvoiceRepository? invoiceRepository = null)
             : base(notificador, logger)
         {
             _repository = repository;
@@ -38,6 +43,8 @@ namespace Fin.Application.Services
             _mapper = mapper;
             _walletRepository = walletRepository;
             _tagRepository = tagRepository;
+            _creditCardRepository = creditCardRepository;
+            _invoiceRepository = invoiceRepository;
         }
 
         #region Consultas
@@ -198,7 +205,24 @@ namespace Fin.Application.Services
             if (categoria is null)
                 return null;
 
-            if (_walletRepository is not null)
+            CreditCard? creditCard = null;
+            if (!string.IsNullOrWhiteSpace(transactionRequest.CreditCardId))
+            {
+                if (transacao.Type != TransacaoType.Despesa)
+                    return RetornaErroProcessamento<TransacaoDTO>("Cartão de crédito só pode ser utilizado em transações de despesa!");
+
+                if (_creditCardRepository is null || _invoiceRepository is null)
+                    return RetornaErroProcessamento<TransacaoDTO>("Módulo de cartões de crédito não configurado!");
+
+                creditCard = await ExecuteAsync(async () =>
+                    await _creditCardRepository.GetByIdAsync(transactionRequest.CreditCardId, userId, asNoTracking: true));
+
+                if (creditCard is null || !creditCard.IsActive)
+                    return RetornaErroProcessamento<TransacaoDTO>("Cartão de crédito inválido ou inativo!");
+
+                transacao.WalletId = null;
+            }
+            else if (_walletRepository is not null)
             {
                 if (string.IsNullOrWhiteSpace(transacao.WalletId))
                 {
@@ -243,9 +267,30 @@ namespace Fin.Application.Services
                     filha.Nature = transacao.Nature;
                     filha.Origin = transacao.Origin;
                     filha.Competence = Transacao.FormatCompetence(filha.DataMovimentacao);
-                    filha.Status = TransactionStatus.Pending;
+                    filha.Status = creditCard is not null ? TransactionStatus.Settled : TransactionStatus.Pending;
                     foreach (var tagId in validTagIds)
                         filha.TransactionTags.Add(new TransactionTag { TransactionId = filha.Id, TagId = tagId });
+                }
+
+                var affectedInvoices = new Dictionary<string, Invoice>();
+                if (creditCard is not null && _invoiceRepository is not null)
+                {
+                    var firstCycle = BillingCycle.ResolveForPurchase(transacao.DataMovimentacao, creditCard.ClosingDay, creditCard.DueDay);
+                    var firstInvoice = await ExecuteAsync(async () => await _invoiceRepository.GetOrCreateForCycleAsync(creditCard, firstCycle));
+                    transacao.InvoiceId = firstInvoice.Id;
+                    transacao.Competence = firstCycle.Competence;
+                    transacao.Status = TransactionStatus.Settled;
+                    affectedInvoices[firstInvoice.Id] = firstInvoice;
+
+                    var currentCycle = firstCycle;
+                    foreach (var filha in filhas)
+                    {
+                        currentCycle = currentCycle.NextCycle(creditCard.ClosingDay, creditCard.DueDay);
+                        var inv = await ExecuteAsync(async () => await _invoiceRepository.GetOrCreateForCycleAsync(creditCard, currentCycle));
+                        filha.InvoiceId = inv.Id;
+                        filha.Competence = currentCycle.Competence;
+                        affectedInvoices[inv.Id] = inv;
+                    }
                 }
 
                 if (!await ExecuteAsync(async () => await _repository.AddAsync(transacao)))
@@ -259,6 +304,16 @@ namespace Fin.Application.Services
                 {
                     _logger.LogError("Falha ao persistir {Quantidade} transações filhas da transação {ParentTransactionId}", filhas.Count, transacao.Id);
                     return RetornaErroProcessamento<TransacaoDTO>("Houve um erro ao salvar as parcelas/recorrências!");
+                }
+
+                if (affectedInvoices.Count > 0 && _invoiceRepository is not null)
+                {
+                    foreach (var inv in affectedInvoices.Values)
+                    {
+                        var invItems = await ExecuteAsync(async () => await _invoiceRepository.GetTransactionsByInvoiceIdAsync(inv.Id));
+                        inv.RecalculateTotal(invItems);
+                        await ExecuteAsync(async () => await _invoiceRepository.UpdateAsync(inv));
+                    }
                 }
 
                 _logger.LogInformation(

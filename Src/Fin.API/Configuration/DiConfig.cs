@@ -29,6 +29,10 @@ namespace Fin.Api.Configuration
             services.AddScoped<IInstallmentService, InstallmentService>();
             services.AddScoped<IRecurrenceRuleRepository, RecurrenceRuleRepository>();
             services.AddScoped<IRecurrenceService, RecurrenceService>();
+            services.AddScoped<ICreditCardRepository, CreditCardRepository>();
+            services.AddScoped<ICreditCardService, CreditCardService>();
+            services.AddScoped<IInvoiceRepository, InvoiceRepository>();
+            services.AddScoped<IInvoiceService, InvoiceService>();
             services.AddScoped<INotificador, Notificador>();
             services.AddScoped<IUser, AspNetUser>();
             services.AddScoped<IUsuarioRepository, UsuarioRepository>();

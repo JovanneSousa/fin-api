@@ -5,6 +5,7 @@ namespace Fin.Application.Interfaces.Services;
 public interface IRecurrenceService
 {
     Task<IReadOnlyList<RecurrenceRuleResponse>> ListAsync(string userId, CancellationToken ct = default);
+    Task<SubscriptionsSummaryResponse> GetSubscriptionsSummaryAsync(string userId, CancellationToken ct = default);
     Task<IReadOnlyList<RecurrenceProjectionItemResponse>> GetProjectionAsync(string userId, DateTime startDate, DateTime endDate, CancellationToken ct = default);
     Task<RecurrenceRuleResponse?> CreateAsync(CreateRecurrenceRuleRequest request, string userId, CancellationToken ct = default);
     Task<RecurrenceRuleResponse?> UpdateAsync(string id, UpdateRecurrenceRuleRequest request, string userId, CancellationToken ct = default);

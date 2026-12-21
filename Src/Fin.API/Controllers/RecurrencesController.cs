@@ -28,6 +28,12 @@ public class RecurrencesController : MainController
     public async Task<ActionResult<IReadOnlyList<RecurrenceRuleResponse>>> GetAll(CancellationToken ct)
         => CustomResponse(await _recurrenceService.ListAsync(UsuarioId, ct));
 
+    [HttpGet("subscriptions-summary")]
+    [ClaimsAuthorize("FIN:TRN_LER")]
+    [ProducesResponseType(typeof(ResponseSuccessDTO<SubscriptionsSummaryResponse>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<SubscriptionsSummaryResponse>> GetSubscriptionsSummary(CancellationToken ct)
+        => CustomResponse(await _recurrenceService.GetSubscriptionsSummaryAsync(UsuarioId, ct));
+
     [HttpGet("projection")]
     [ClaimsAuthorize("FIN:TRN_LER")]
     [ProducesResponseType(typeof(ResponseSuccessDTO<IReadOnlyList<RecurrenceProjectionItemResponse>>), StatusCodes.Status200OK)]
