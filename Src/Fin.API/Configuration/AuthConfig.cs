@@ -42,6 +42,8 @@ public static class AuthConfig
                     ValidAudience = audience,
                     ValidateLifetime = true,
                     ValidateIssuerSigningKey = true,
+                    ValidTypes = new[] { "at+jwt" },
+                    ValidAlgorithms = new[] { SecurityAlgorithms.RsaSha256 },
                     NameClaimType = "name",
                     RoleClaimType = "role",
                     ClockSkew = TimeSpan.FromSeconds(30)

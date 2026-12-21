@@ -1,14 +1,21 @@
 using System.Security.Claims;
+using Fin.API.Configuration;
 using Fin.API.Extensions;
 using Fin.API.Middlewares;
 using Fin.Application.Interfaces.Services;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 using Moq;
 
 namespace Application.UnitTests;
@@ -81,6 +88,77 @@ public class OidcAuthAndJitTests
         usuarioServiceMock.Verify(
             s => s.GarantirUsuarioAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task UserJitProvisioningMiddleware_QuandoUpsertFalhar_DeveRetornar503ENaoChamarNext()
+    {
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        var usuarioServiceMock = new Mock<IUsuarioService>();
+        usuarioServiceMock
+            .Setup(s => s.GarantirUsuarioAsync("sub-fail", "Jovane", "jovane@teste.com", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var nextCalled = false;
+        var middleware = new UserJitProvisioningMiddleware(
+            _ => { nextCalled = true; return Task.CompletedTask; },
+            cache,
+            NullLogger<UserJitProvisioningMiddleware>.Instance);
+
+        var context = BuildAuthenticatedContext("sub-fail", "Jovane", "jovane@teste.com");
+        context.Response.Body = new MemoryStream();
+
+        await middleware.InvokeAsync(context, usuarioServiceMock.Object);
+
+        Assert.False(nextCalled);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task UserJitProvisioningMiddleware_TokenM2MClientCredentials_NaoDeveProvisionarUsuario()
+    {
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        var usuarioServiceMock = new Mock<IUsuarioService>();
+        var nextCalled = false;
+        var middleware = new UserJitProvisioningMiddleware(
+            _ => { nextCalled = true; return Task.CompletedTask; },
+            cache,
+            NullLogger<UserJitProvisioningMiddleware>.Instance);
+
+        var identity = new ClaimsIdentity([new Claim("sub", "smart-api"), new Claim("name", "Smart API")], "Bearer");
+        var context = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
+
+        await middleware.InvokeAsync(context, usuarioServiceMock.Object);
+
+        Assert.True(nextCalled);
+        usuarioServiceMock.Verify(
+            s => s.GarantirUsuarioAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public void AddOidcAuthConfig_DeveFixarValidTypesAtJwtEAlgoritmoRS256()
+    {
+        var services = new ServiceCollection();
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Auth:Authority"] = "https://auth.example.com",
+                ["Auth:Audience"] = "FIN"
+            })
+            .Build();
+        var env = Mock.Of<IHostEnvironment>(e => e.EnvironmentName == Environments.Production);
+
+        services.AddOidcAuthConfig(config, env);
+
+        using var provider = services.BuildServiceProvider();
+        var options = provider
+            .GetRequiredService<IOptionsMonitor<JwtBearerOptions>>()
+            .Get(JwtBearerDefaults.AuthenticationScheme);
+
+        Assert.Contains("at+jwt", options.TokenValidationParameters.ValidTypes);
+        Assert.Contains(SecurityAlgorithms.RsaSha256, options.TokenValidationParameters.ValidAlgorithms);
+        Assert.True(options.RequireHttpsMetadata);
     }
 
     [Fact]
