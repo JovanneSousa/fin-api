@@ -7,6 +7,7 @@ namespace Fin.API.Middlewares;
 public sealed class UserJitProvisioningMiddleware
 {
     private static readonly TimeSpan CacheSlidingExpiration = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan CacheAbsoluteExpiration = TimeSpan.FromHours(6);
     private readonly RequestDelegate _next;
     private readonly IMemoryCache _cache;
     private readonly ILogger<UserJitProvisioningMiddleware> _logger;
@@ -28,17 +29,23 @@ public sealed class UserJitProvisioningMiddleware
             var userId = context.User.FindFirstValue("sub")
                          ?? context.User.FindFirstValue(ClaimTypes.NameIdentifier);
 
-            if (!string.IsNullOrWhiteSpace(userId))
+            var email = context.User.FindFirstValue("email")
+                        ?? context.User.FindFirstValue(ClaimTypes.Email);
+            var preferredUsername = context.User.FindFirstValue("preferred_username");
+
+            // Ignora tokens M2M (client_credentials) que não possuem contexto de usuário final
+            var hasUserContext = !string.IsNullOrWhiteSpace(email)
+                                 || !string.IsNullOrWhiteSpace(preferredUsername);
+
+            if (!string.IsNullOrWhiteSpace(userId) && hasUserContext)
             {
                 var name = context.User.FindFirstValue("name")
-                           ?? context.User.FindFirstValue("preferred_username")
+                           ?? preferredUsername
                            ?? userId;
-                var email = context.User.FindFirstValue("email")
-                            ?? context.User.FindFirstValue(ClaimTypes.Email)
-                            ?? string.Empty;
+                var normalizedEmail = email ?? string.Empty;
 
                 var cacheKey = $"jit-user:{userId}";
-                var fingerprint = $"{name}|{email}";
+                var fingerprint = $"{name}|{normalizedEmail}";
 
                 if (!_cache.TryGetValue<string>(cacheKey, out var cachedFingerprint) ||
                     !string.Equals(cachedFingerprint, fingerprint, StringComparison.Ordinal))
@@ -46,21 +53,31 @@ public sealed class UserJitProvisioningMiddleware
                     var synced = await usuarioService.GarantirUsuarioAsync(
                         userId,
                         name,
-                        email,
+                        normalizedEmail,
                         context.RequestAborted);
 
                     if (synced)
                     {
                         _cache.Set(cacheKey, fingerprint, new MemoryCacheEntryOptions
                         {
-                            SlidingExpiration = CacheSlidingExpiration
+                            SlidingExpiration = CacheSlidingExpiration,
+                            AbsoluteExpirationRelativeToNow = CacheAbsoluteExpiration
                         });
                     }
                     else
                     {
                         _logger.LogWarning(
-                            "Não foi possível concluir o JIT provisioning do usuário {UserId}.",
+                            "Não foi possível concluir o JIT provisioning do usuário {UserId}. Abortando requisição com 503.",
                             userId);
+
+                        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                        context.Response.ContentType = "application/json";
+                        await context.Response.WriteAsJsonAsync(new
+                        {
+                            success = false,
+                            errors = new[] { "Não foi possível sincronizar o perfil do usuário no momento. Tente novamente." }
+                        }, context.RequestAborted);
+                        return;
                     }
                 }
             }
