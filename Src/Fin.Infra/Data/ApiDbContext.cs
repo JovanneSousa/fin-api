@@ -17,6 +17,12 @@ namespace Fin.Infra.Data
         public DbSet<Cor> Cor { get; set; }
         public DbSet<CorCategoriaUsuario> CorCategoriaUsuarios { get; set; }
         public DbSet<Usuario> Usuarios { get; set; }
+        public DbSet<Wallet> Wallets { get; set; }
+        public DbSet<Tag> Tags { get; set; }
+        public DbSet<TransactionTag> TransactionTags { get; set; }
+        public DbSet<InstallmentPlan> InstallmentPlans { get; set; }
+        public DbSet<RecurrenceRule> RecurrenceRules { get; set; }
+        public DbSet<RecurrenceAmountHistory> RecurrenceAmountHistories { get; set; }
 
         protected override void OnModelCreating(ModelBuilder builder)
         {

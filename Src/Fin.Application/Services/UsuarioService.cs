@@ -11,17 +11,20 @@ namespace Fin.Application.Services
     public class UsuarioService : BaseService, IUsuarioService
     {
         private readonly IUsuarioRepository _usuarioRepository;
+        private readonly IWalletRepository? _walletRepository;
         private readonly IMapper _mapper;
 
         public UsuarioService(
             IUsuarioRepository usuarioRepository,
             INotificador notificador,
             IMapper mapper,
-            ILogger<UsuarioService> logger = null
+            ILogger<UsuarioService> logger = null,
+            IWalletRepository? walletRepository = null
             )
             : base(notificador, logger)
         {
             _usuarioRepository = usuarioRepository;
+            _walletRepository = walletRepository;
             _mapper = mapper;
         }
 
@@ -69,6 +72,12 @@ namespace Fin.Application.Services
             {
                 _logger.LogError("Falha ao sincronizar (JIT) usuário {UsuarioId}", usuario.Id);
                 return false;
+            }
+
+            if (_walletRepository is not null)
+            {
+                await ExecuteAsync(
+                    async () => await _walletRepository.EnsureDefaultWalletAsync(usuario.Id, ct));
             }
 
             return true;

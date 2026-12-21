@@ -17,5 +17,9 @@ namespace Fin.Application.Interfaces.Repositories
         public Task<bool> DeleteAsync(Transacao transacao);
         public Task<bool> RemoveRangeAsync(List<Transacao> transacao);
         Task<decimal> GetSaldoTotal(string userId, DateTime date);
+        Task<BalanceSummaryResponse> GetBalanceSummaryAsync(string userId, DateTime date, string? walletId = null);
+        Task<Transacao?> GetByIdempotencyKeyAsync(string userId, string idempotencyKey);
+        Task<decimal> GetRefundedAmountAsync(string relatedTransactionId);
+        Task<bool> ReplaceTagsAsync(string transactionId, IEnumerable<string> tagIds);
     }
 }
