@@ -33,6 +33,12 @@ public class RecurrenceRuleConfiguration : IEntityTypeConfiguration<RecurrenceRu
             .IsRequired(false)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne(r => r.CreditCard)
+            .WithMany()
+            .HasForeignKey(r => r.CreditCardId)
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasIndex(r => new { r.UserId, r.Status })
             .HasDatabaseName("IX_RecurrenceRules_UserId_Status");
     }

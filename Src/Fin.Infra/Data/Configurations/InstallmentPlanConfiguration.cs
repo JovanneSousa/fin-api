@@ -32,6 +32,12 @@ public class InstallmentPlanConfiguration : IEntityTypeConfiguration<Installment
             .IsRequired(false)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne(p => p.CreditCard)
+            .WithMany()
+            .HasForeignKey(p => p.CreditCardId)
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasIndex(p => new { p.UserId, p.Status })
             .HasDatabaseName("IX_InstallmentPlans_UserId_Status");
     }
