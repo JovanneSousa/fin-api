@@ -23,6 +23,7 @@ namespace Fin.Application.Services
         private readonly ITagRepository? _tagRepository;
         private readonly ICreditCardRepository? _creditCardRepository;
         private readonly IInvoiceRepository? _invoiceRepository;
+        private readonly IInstallmentPlanRepository? _installmentPlanRepository;
 
         public TransactionService(
             ITransacaoRepository repository,
@@ -34,7 +35,8 @@ namespace Fin.Application.Services
             IWalletRepository? walletRepository = null,
             ITagRepository? tagRepository = null,
             ICreditCardRepository? creditCardRepository = null,
-            IInvoiceRepository? invoiceRepository = null)
+            IInvoiceRepository? invoiceRepository = null,
+            IInstallmentPlanRepository? installmentPlanRepository = null)
             : base(notificador, logger)
         {
             _repository = repository;
@@ -45,6 +47,7 @@ namespace Fin.Application.Services
             _tagRepository = tagRepository;
             _creditCardRepository = creditCardRepository;
             _invoiceRepository = invoiceRepository;
+            _installmentPlanRepository = installmentPlanRepository;
         }
 
         #region Consultas
@@ -349,6 +352,22 @@ namespace Fin.Application.Services
             existente.Settle();
             if (!await ExecuteAsync(async () => await _repository.UpdateAsync(existente)))
                 return RetornaErroProcessamento<TransacaoDTO>("Falha ao efetivar transação!");
+
+            if (!string.IsNullOrWhiteSpace(existente.InstallmentPlanId) && _installmentPlanRepository is not null)
+            {
+                var plan = await ExecuteAsync(async () =>
+                    await _installmentPlanRepository.GetByIdAsync(existente.InstallmentPlanId, userId, includeTransactions: true));
+                if (plan is not null && plan.Status == InstallmentPlanStatus.Active)
+                {
+                    var settledCount = plan.Transactions.Count(t => t.Status == TransactionStatus.Settled);
+                    if (settledCount >= plan.TotalInstallments)
+                    {
+                        plan.Status = InstallmentPlanStatus.Completed;
+                        plan.UpdatedAt = DateTime.UtcNow;
+                        await ExecuteAsync(async () => await _installmentPlanRepository.UpdateAsync(plan));
+                    }
+                }
+            }
 
             return _mapper.Map<TransacaoDTO>(existente);
         }

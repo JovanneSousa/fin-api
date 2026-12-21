@@ -38,13 +38,47 @@ public class InstallmentService : BaseService, IInstallmentService
         _unitOfWork = unitOfWork;
     }
 
-    public async Task<IReadOnlyList<InstallmentPlanResponse>> ListAsync(string userId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<InstallmentPlanResponse>> ListAsync(
+        string userId,
+        string? status = "active",
+        string? competence = null,
+        CancellationToken ct = default)
     {
         var plans = await ExecuteAsync(async () => await _planRepository.GetByUserIdAsync(userId, ct));
         if (plans is null)
             return Array.Empty<InstallmentPlanResponse>();
 
-        return plans.Select(p => ToResponse(p)).ToList();
+        var cleanCompetence = string.IsNullOrWhiteSpace(competence) ? null : competence.Trim();
+        var currentCompetence = Transacao.FormatCompetence(DateTime.UtcNow);
+        var normalizedStatus = string.IsNullOrWhiteSpace(status)
+            ? (cleanCompetence is not null ? "all" : "active")
+            : status.Trim().ToLowerInvariant();
+
+        var filtered = plans.Where(plan =>
+        {
+            var settledCount = plan.Transactions.Count(t => t.Status == TransactionStatus.Settled);
+            var isCompleted = plan.Status == InstallmentPlanStatus.Completed
+                              || (plan.TotalInstallments > 0 && settledCount >= plan.TotalInstallments);
+
+            if (cleanCompetence is not null)
+            {
+                var hasInCompetence = plan.Transactions.Any(t =>
+                    t.Status != TransactionStatus.Cancelled && t.Competence == cleanCompetence);
+                if (!hasInCompetence)
+                    return false;
+            }
+
+            return normalizedStatus switch
+            {
+                "active" => plan.Status != InstallmentPlanStatus.Cancelled && !isCompleted,
+                "completed" => isCompleted,
+                "all" => true,
+                _ => plan.Status != InstallmentPlanStatus.Cancelled && !isCompleted
+            };
+        });
+
+        var targetCompetence = cleanCompetence ?? currentCompetence;
+        return filtered.Select(p => ToResponse(p, targetCompetence: targetCompetence)).ToList();
     }
 
     public async Task<InstallmentPlanResponse?> CreateAsync(CreateInstallmentPlanRequest request, string userId, CancellationToken ct = default)
@@ -131,21 +165,43 @@ public class InstallmentService : BaseService, IInstallmentService
     private static InstallmentPlanResponse ToResponse(
         InstallmentPlan plan,
         string? categoryNameOverride = null,
-        IEnumerable<Transacao>? transactionsOverride = null)
+        IEnumerable<Transacao>? transactionsOverride = null,
+        string? targetCompetence = null)
     {
-        var txs = transactionsOverride ?? plan.Transactions;
+        var txs = (transactionsOverride ?? plan.Transactions).ToList();
+        var settledCount = txs.Count(t => t.Status == TransactionStatus.Settled);
+        var effectiveStatus = plan.Status == InstallmentPlanStatus.Cancelled
+            ? InstallmentPlanStatus.Cancelled
+            : (plan.TotalInstallments > 0 && settledCount >= plan.TotalInstallments
+                ? InstallmentPlanStatus.Completed
+                : plan.Status);
+
+        var lastDate = txs.Count > 0
+            ? txs.Max(t => t.DataMovimentacao)
+            : plan.StartDate.AddMonths(Math.Max(0, plan.TotalInstallments - 1));
+
+        int? competenceParcel = null;
+        if (!string.IsNullOrWhiteSpace(targetCompetence))
+        {
+            competenceParcel = txs
+                .FirstOrDefault(t => t.Status != TransactionStatus.Cancelled && t.Competence == targetCompetence)
+                ?.ParcelaAtual;
+        }
+
         return new InstallmentPlanResponse
         {
             Id = plan.Id,
             OriginalDescription = plan.OriginalDescription,
             TotalAmount = plan.TotalAmount,
             TotalInstallments = plan.TotalInstallments,
-            SettledInstallments = txs.Count(t => t.Status == TransactionStatus.Settled),
+            SettledInstallments = settledCount,
+            CompetenceInstallmentNumber = competenceParcel,
             StartDate = plan.StartDate,
+            LastInstallmentDate = lastDate,
             CategoryId = plan.CategoryId,
             CategoryName = categoryNameOverride ?? plan.Category?.Name,
             WalletId = plan.WalletId,
-            Status = plan.Status,
+            Status = effectiveStatus,
             CreatedAt = plan.CreatedAt
         };
     }
