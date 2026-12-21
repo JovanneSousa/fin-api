@@ -11,7 +11,9 @@ public class InstallmentPlanResponse
     public decimal TotalAmount { get; set; }
     public int TotalInstallments { get; set; }
     public int SettledInstallments { get; set; }
+    public int? CompetenceInstallmentNumber { get; set; }
     public DateTime StartDate { get; set; }
+    public DateTime LastInstallmentDate { get; set; }
     public string CategoryId { get; set; } = string.Empty;
     public string? CategoryName { get; set; }
     public string? WalletId { get; set; }

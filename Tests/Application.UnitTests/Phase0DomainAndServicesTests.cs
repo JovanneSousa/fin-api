@@ -370,4 +370,55 @@ public class Phase0DomainAndServicesTests
         Assert.Single(found);
         Assert.Equal(created!.Id, found[0].Id);
     }
+
+    [Fact]
+    public async Task InstallmentService_ShouldFilterByStatusAndCompetence_AndAutoCompleteOnLastSettle()
+    {
+        var (context, conn) = CreateSqliteContext();
+        await using var _ = conn;
+        await using var __ = context;
+
+        var (user, expCat, _) = await SeedBaseAsync(context);
+        var planRepo = new InstallmentPlanRepository(context);
+        var txRepo = new TransacaoRepository(context);
+        var catRepo = new CategoriaRepository(context);
+        var walletRepo = new WalletRepository(context);
+        var tagRepo = new TagRepository(context);
+        var notificador = new Notificador();
+        var uow = new UnitOfWork(context, notificador);
+
+        var instService = new InstallmentService(planRepo, txRepo, catRepo, walletRepo, tagRepo, uow, notificador);
+        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, tagRepo, planRepo);
+
+        var plan = await instService.CreateAsync(new CreateInstallmentPlanRequest
+        {
+            Description = "Curso Online",
+            TotalAmount = 200m,
+            TotalInstallments = 2,
+            CategoryId = expCat.Id,
+            StartDate = new DateTime(2026, 11, 10, 0, 0, 0, DateTimeKind.Utc),
+            FirstInstallmentStatus = TransactionStatus.Settled
+        }, user.Id);
+
+        Assert.NotNull(plan);
+
+        // Active filter returns the plan; completed filter returns empty
+        var activeBefore = await instService.ListAsync(user.Id, status: "active");
+        Assert.Single(activeBefore);
+        Assert.Empty(await instService.ListAsync(user.Id, status: "completed"));
+
+        // Settle the 2nd (last) parcel -> plan auto-completes!
+        var secondParcel = await context.Transactions.SingleAsync(t => t.InstallmentPlanId == plan!.Id && t.ParcelaAtual == 2);
+        await txService.SettleTransactionAsync(secondParcel.Id, user.Id);
+
+        Assert.Empty(await instService.ListAsync(user.Id, status: "active"));
+        var completed = await instService.ListAsync(user.Id, status: "completed");
+        Assert.Single(completed);
+        Assert.Equal(InstallmentPlanStatus.Completed, completed[0].Status);
+
+        // Filtering by competence 2026-12 finds the completed plan and reports parcel 2
+        var byCompetence = await instService.ListAsync(user.Id, status: null, competence: "2026-12");
+        Assert.Single(byCompetence);
+        Assert.Equal(2, byCompetence[0].CompetenceInstallmentNumber);
+    }
 }
