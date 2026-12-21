@@ -25,8 +25,11 @@ public class InstallmentsController : MainController
     [HttpGet]
     [ClaimsAuthorize("FIN:TRN_LER")]
     [ProducesResponseType(typeof(ResponseSuccessDTO<IReadOnlyList<InstallmentPlanResponse>>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<IReadOnlyList<InstallmentPlanResponse>>> GetAll(CancellationToken ct)
-        => CustomResponse(await _installmentService.ListAsync(UsuarioId, ct));
+    public async Task<ActionResult<IReadOnlyList<InstallmentPlanResponse>>> GetAll(
+        [FromQuery] string? status = null,
+        [FromQuery] string? competence = null,
+        CancellationToken ct = default)
+        => CustomResponse(await _installmentService.ListAsync(UsuarioId, status, competence, ct));
 
     [HttpPost]
     [ClaimsAuthorize("FIN:TRN_CRIAR")]
