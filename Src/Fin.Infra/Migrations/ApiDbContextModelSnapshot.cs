@@ -17,7 +17,7 @@ namespace Fin.Infra.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.9")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -133,6 +133,202 @@ namespace Fin.Infra.Migrations
                     b.ToTable("IconeCategoriaUsuarios", (string)null);
                 });
 
+            modelBuilder.Entity("Fin.Domain.Models.InstallmentPlan", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CategoryId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreditCardId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("OriginalDescription")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTime>("StartDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("TotalInstallments")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("WalletId")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("WalletId");
+
+                    b.HasIndex("UserId", "Status")
+                        .HasDatabaseName("IX_InstallmentPlans_UserId_Status");
+
+                    b.ToTable("InstallmentPlans", (string)null);
+                });
+
+            modelBuilder.Entity("Fin.Domain.Models.RecurrenceAmountHistory", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("EffectiveFrom")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("NewAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("PreviousAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("RecurrenceRuleId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecurrenceRuleId")
+                        .HasDatabaseName("IX_RecurrenceAmountHistories_RecurrenceRuleId");
+
+                    b.ToTable("RecurrenceAmountHistories", (string)null);
+                });
+
+            modelBuilder.Entity("Fin.Domain.Models.RecurrenceRule", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("AutoSettle")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("BillingDay")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CategoryId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreditCardId")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("CurrentAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("DayRule")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("EndDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Frequency")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("LastGeneratedCompetence")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<DateTime>("StartDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("WalletId")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("WalletId");
+
+                    b.HasIndex("UserId", "Status")
+                        .HasDatabaseName("IX_RecurrenceRules_UserId_Status");
+
+                    b.ToTable("RecurrenceRules", (string)null);
+                });
+
+            modelBuilder.Entity("Fin.Domain.Models.Tag", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CorId")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CorId");
+
+                    b.HasIndex("UserId", "NormalizedName")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Tags_UserId_NormalizedName");
+
+                    b.ToTable("Tags", (string)null);
+                });
+
             modelBuilder.Entity("Fin.Domain.Models.Transacao", b =>
                 {
                     b.Property<string>("Id")
@@ -142,14 +338,37 @@ namespace Fin.Infra.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("Competence")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime>("DataMovimentacao")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("InstallmentPlanId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("InvoiceId")
+                        .HasColumnType("text");
+
                     b.Property<bool>("IsRecurring")
                         .HasColumnType("boolean");
+
+                    b.Property<int>("Nature")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Origin")
+                        .HasColumnType("integer");
 
                     b.Property<int?>("ParcelaAtual")
                         .HasColumnType("integer");
@@ -164,6 +383,15 @@ namespace Fin.Infra.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int?>("RecorrenciaType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RecurrenceRuleId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("RelatedTransactionId")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Status")
                         .HasColumnType("integer");
 
                     b.Property<string>("Titulo")
@@ -185,11 +413,26 @@ namespace Fin.Infra.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<string>("WalletId")
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CategoriaId");
 
+                    b.HasIndex("InstallmentPlanId");
+
                     b.HasIndex("ParentTransactionId");
+
+                    b.HasIndex("RelatedTransactionId")
+                        .HasDatabaseName("IX_Transactions_RelatedTransactionId");
+
+                    b.HasIndex("WalletId");
+
+                    b.HasIndex("RecurrenceRuleId", "Competence")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Transactions_RecurrenceRuleId_Competence")
+                        .HasFilter("\"RecurrenceRuleId\" IS NOT NULL");
 
                     b.HasIndex("UserId", "CategoriaId")
                         .HasDatabaseName("IX_Transactions_UserId_CategoriaId");
@@ -197,9 +440,33 @@ namespace Fin.Infra.Migrations
                     b.HasIndex("UserId", "DataMovimentacao")
                         .HasDatabaseName("IX_Transactions_UserId_DataMovimentacao");
 
-                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("UserId", "DataMovimentacao"), new[] { "Type", "Valor" });
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("UserId", "DataMovimentacao"), new[] { "Type", "Valor", "Status", "Nature" });
+
+                    b.HasIndex("UserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Transactions_UserId_IdempotencyKey")
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+
+                    b.HasIndex("UserId", "WalletId", "Status")
+                        .HasDatabaseName("IX_Transactions_UserId_WalletId_Status");
 
                     b.ToTable("Transactions", (string)null);
+                });
+
+            modelBuilder.Entity("Fin.Domain.Models.TransactionTag", b =>
+                {
+                    b.Property<string>("TransactionId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("TagId")
+                        .HasColumnType("text");
+
+                    b.HasKey("TransactionId", "TagId");
+
+                    b.HasIndex("TagId")
+                        .HasDatabaseName("IX_TransactionTags_TagId");
+
+                    b.ToTable("TransactionTags", (string)null);
                 });
 
             modelBuilder.Entity("Fin.Domain.Models.UserHiddenCategory", b =>
@@ -233,6 +500,75 @@ namespace Fin.Infra.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Usuarios", (string)null);
+                });
+
+            modelBuilder.Entity("Fin.Domain.Models.Wallet", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CorId")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IconId")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("InitialBalance")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Nickname")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("NormalizedNickname")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CorId");
+
+                    b.HasIndex("IconId");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Wallets_UserId_Default")
+                        .HasFilter("\"IsDefault\" = true");
+
+                    b.HasIndex("UserId", "NormalizedName")
+                        .HasDatabaseName("IX_Wallets_UserId_NormalizedName");
+
+                    b.ToTable("Wallets", (string)null);
                 });
 
             modelBuilder.Entity("Fin.Domain.Models.Categoria", b =>
@@ -311,6 +647,81 @@ namespace Fin.Infra.Migrations
                     b.Navigation("Usuario");
                 });
 
+            modelBuilder.Entity("Fin.Domain.Models.InstallmentPlan", b =>
+                {
+                    b.HasOne("Fin.Domain.Models.Categoria", "Category")
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Fin.Domain.Models.Usuario", null)
+                        .WithMany("InstallmentPlans")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Fin.Domain.Models.Wallet", "Wallet")
+                        .WithMany()
+                        .HasForeignKey("WalletId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Category");
+
+                    b.Navigation("Wallet");
+                });
+
+            modelBuilder.Entity("Fin.Domain.Models.RecurrenceAmountHistory", b =>
+                {
+                    b.HasOne("Fin.Domain.Models.RecurrenceRule", "RecurrenceRule")
+                        .WithMany("AmountHistory")
+                        .HasForeignKey("RecurrenceRuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("RecurrenceRule");
+                });
+
+            modelBuilder.Entity("Fin.Domain.Models.RecurrenceRule", b =>
+                {
+                    b.HasOne("Fin.Domain.Models.Categoria", "Category")
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Fin.Domain.Models.Usuario", null)
+                        .WithMany("RecurrenceRules")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Fin.Domain.Models.Wallet", "Wallet")
+                        .WithMany()
+                        .HasForeignKey("WalletId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Category");
+
+                    b.Navigation("Wallet");
+                });
+
+            modelBuilder.Entity("Fin.Domain.Models.Tag", b =>
+                {
+                    b.HasOne("Fin.Domain.Models.Cor", "Cor")
+                        .WithMany()
+                        .HasForeignKey("CorId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Fin.Domain.Models.Usuario", null)
+                        .WithMany("Tags")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Cor");
+                });
+
             modelBuilder.Entity("Fin.Domain.Models.Transacao", b =>
                 {
                     b.HasOne("Fin.Domain.Models.Categoria", "Categoria")
@@ -319,10 +730,25 @@ namespace Fin.Infra.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Fin.Domain.Models.InstallmentPlan", "InstallmentPlan")
+                        .WithMany("Transactions")
+                        .HasForeignKey("InstallmentPlanId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Fin.Domain.Models.Transacao", "ParentTransaction")
                         .WithMany()
                         .HasForeignKey("ParentTransactionId")
                         .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Fin.Domain.Models.RecurrenceRule", "RecurrenceRule")
+                        .WithMany("Transactions")
+                        .HasForeignKey("RecurrenceRuleId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Fin.Domain.Models.Transacao", "RelatedTransaction")
+                        .WithMany()
+                        .HasForeignKey("RelatedTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Fin.Domain.Models.Usuario", null)
                         .WithMany("transacaos")
@@ -330,9 +756,41 @@ namespace Fin.Infra.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Fin.Domain.Models.Wallet", "Wallet")
+                        .WithMany("Transactions")
+                        .HasForeignKey("WalletId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Categoria");
 
+                    b.Navigation("InstallmentPlan");
+
                     b.Navigation("ParentTransaction");
+
+                    b.Navigation("RecurrenceRule");
+
+                    b.Navigation("RelatedTransaction");
+
+                    b.Navigation("Wallet");
+                });
+
+            modelBuilder.Entity("Fin.Domain.Models.TransactionTag", b =>
+                {
+                    b.HasOne("Fin.Domain.Models.Tag", "Tag")
+                        .WithMany("TransactionTags")
+                        .HasForeignKey("TagId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Fin.Domain.Models.Transacao", "Transaction")
+                        .WithMany("TransactionTags")
+                        .HasForeignKey("TransactionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Tag");
+
+                    b.Navigation("Transaction");
                 });
 
             modelBuilder.Entity("Fin.Domain.Models.UserHiddenCategory", b =>
@@ -354,6 +812,29 @@ namespace Fin.Infra.Migrations
                     b.Navigation("Usuario");
                 });
 
+            modelBuilder.Entity("Fin.Domain.Models.Wallet", b =>
+                {
+                    b.HasOne("Fin.Domain.Models.Cor", "Cor")
+                        .WithMany()
+                        .HasForeignKey("CorId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Fin.Domain.Models.Icon", "Icon")
+                        .WithMany()
+                        .HasForeignKey("IconId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Fin.Domain.Models.Usuario", null)
+                        .WithMany("Wallets")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Cor");
+
+                    b.Navigation("Icon");
+                });
+
             modelBuilder.Entity("Fin.Domain.Models.Categoria", b =>
                 {
                     b.Navigation("CorCategoriaUsuarios");
@@ -373,9 +854,44 @@ namespace Fin.Infra.Migrations
                     b.Navigation("Categorias");
                 });
 
+            modelBuilder.Entity("Fin.Domain.Models.InstallmentPlan", b =>
+                {
+                    b.Navigation("Transactions");
+                });
+
+            modelBuilder.Entity("Fin.Domain.Models.RecurrenceRule", b =>
+                {
+                    b.Navigation("AmountHistory");
+
+                    b.Navigation("Transactions");
+                });
+
+            modelBuilder.Entity("Fin.Domain.Models.Tag", b =>
+                {
+                    b.Navigation("TransactionTags");
+                });
+
+            modelBuilder.Entity("Fin.Domain.Models.Transacao", b =>
+                {
+                    b.Navigation("TransactionTags");
+                });
+
             modelBuilder.Entity("Fin.Domain.Models.Usuario", b =>
                 {
+                    b.Navigation("InstallmentPlans");
+
+                    b.Navigation("RecurrenceRules");
+
+                    b.Navigation("Tags");
+
+                    b.Navigation("Wallets");
+
                     b.Navigation("transacaos");
+                });
+
+            modelBuilder.Entity("Fin.Domain.Models.Wallet", b =>
+                {
+                    b.Navigation("Transactions");
                 });
 #pragma warning restore 612, 618
         }
