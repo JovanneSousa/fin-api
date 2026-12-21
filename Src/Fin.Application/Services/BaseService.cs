@@ -1,5 +1,6 @@
 ﻿using Fin.Application.Notificacoes;
 using Fin.Domain.Exceptions;
+using FluentValidation;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -50,5 +51,18 @@ namespace Fin.Application.Services
 
         protected T? RetornaErroProcessamento<T>(string erro)
             => _notificador.Handle<T>(erro);
+
+        protected bool ExecutarValidacao<TV, TE>(TV validacao, TE entidade)
+            where TV : AbstractValidator<TE>
+        {
+            var result = validacao.Validate(entidade);
+            if (result.IsValid)
+                return true;
+
+            foreach (var error in result.Errors)
+                _notificador.Handle(error.ErrorMessage);
+
+            return false;
+        }
     }
 }

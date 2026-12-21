@@ -33,6 +33,44 @@ namespace Fin.Domain.Models
         public string? ParentTransactionId { get; set; }
         public Transacao ParentTransaction { get; set; }
 
+        // Phase 0: Accounting Nature, Status, AI-Ready hooks & Domain links
+        public TransactionNature Nature { get; set; } = TransactionNature.Expense;
+        public TransactionStatus Status { get; set; } = TransactionStatus.Settled;
+        public EntryOrigin Origin { get; set; } = EntryOrigin.ManualWeb;
+        public string? IdempotencyKey { get; set; }
+        public string Competence { get; set; } = string.Empty;
+        public string? WalletId { get; set; }
+        public Wallet? Wallet { get; set; }
+        public string? InvoiceId { get; set; }
+        public string? InstallmentPlanId { get; set; }
+        public InstallmentPlan? InstallmentPlan { get; set; }
+        public string? RecurrenceRuleId { get; set; }
+        public RecurrenceRule? RecurrenceRule { get; set; }
+        public string? RelatedTransactionId { get; set; }
+        public Transacao? RelatedTransaction { get; set; }
+        public ICollection<TransactionTag> TransactionTags { get; set; } = new List<TransactionTag>();
+
+        public static string FormatCompetence(DateTime date)
+            => $"{date.Year:D4}-{date.Month:D2}";
+
+        public void Settle()
+        {
+            if (Status == TransactionStatus.Pending)
+            {
+                Status = TransactionStatus.Settled;
+                UpdatedAt = DateTime.UtcNow;
+            }
+        }
+
+        public void Cancel()
+        {
+            if (Status != TransactionStatus.Cancelled)
+            {
+                Status = TransactionStatus.Cancelled;
+                UpdatedAt = DateTime.UtcNow;
+            }
+        }
+
         public bool ParcelaValida()
             => IsRecurring
                && Parcelas >= MinParcelas

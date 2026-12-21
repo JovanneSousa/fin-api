@@ -51,13 +51,22 @@ namespace Fin.Application.http.RequestDTO
         /// </summary>
         public int? Parcelas { get; set; }
 
+        public string? WalletId { get; set; }
+        public TransactionStatus? Status { get; set; }
+        public EntryOrigin? Origin { get; set; }
+        public List<string>? TagIds { get; set; }
+
         public Transacao ToDomain()
             => new Transacao
             {
                 Type = Type,
+                Nature = Type == TransacaoType.Renda ? TransactionNature.Income : TransactionNature.Expense,
+                Status = Status ?? TransactionStatus.Settled,
+                Origin = Origin ?? EntryOrigin.ManualWeb,
                 Titulo = Description?.Trim(),
                 Valor = Amount,
                 CategoriaId = CategoryId,
+                WalletId = WalletId,
                 DataMovimentacao = TransactionDate,
                 IsRecurring = IsRecurring,
                 Parcelas = Parcelas

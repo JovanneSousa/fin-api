@@ -18,6 +18,8 @@ namespace Fin.Application.Services
         private readonly ICategoriaRepository _categoriaRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly IMapper _mapper;
+        private readonly IWalletRepository? _walletRepository;
+        private readonly ITagRepository? _tagRepository;
 
         public TransactionService(
             ITransacaoRepository repository,
@@ -25,13 +27,17 @@ namespace Fin.Application.Services
             IUnitOfWork unitOfWork,
             INotificador notificador,
             IMapper mapper,
-            ILogger<TransactionService> logger = null)
+            ILogger<TransactionService> logger = null,
+            IWalletRepository? walletRepository = null,
+            ITagRepository? tagRepository = null)
             : base(notificador, logger)
         {
             _repository = repository;
             _categoriaRepository = categoriaRepository;
             _unitOfWork = unitOfWork;
             _mapper = mapper;
+            _walletRepository = walletRepository;
+            _tagRepository = tagRepository;
         }
 
         #region Consultas
@@ -50,6 +56,15 @@ namespace Fin.Application.Services
 
             return await ExecuteAsync(
                 async () => await _repository.GetSaldoTotal(userId, inicioProximoMes));
+        }
+
+        public async Task<BalanceSummaryResponse> GetBalanceSummaryAsync(string userId, string? walletId = null)
+        {
+            var now = DateTime.UtcNow;
+            var inicioProximoMes = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1);
+
+            return await ExecuteAsync(
+                async () => await _repository.GetBalanceSummaryAsync(userId, inicioProximoMes, walletId));
         }
 
         private const int DefaultPageSize = 50;
@@ -153,12 +168,22 @@ namespace Fin.Application.Services
 
         #region Criação
 
-        public async Task<TransacaoDTO> CreateTransactionAsync(TransactionRequest transactionRequest, string userId)
+        public async Task<TransacaoDTO> CreateTransactionAsync(TransactionRequest transactionRequest, string userId, string? idempotencyKey = null)
         {
+            var cleanKey = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim();
+            if (cleanKey is not null)
+            {
+                var existingByKey = await ExecuteAsync(async () => await _repository.GetByIdempotencyKeyAsync(userId, cleanKey));
+                if (existingByKey is not null)
+                    return _mapper.Map<TransacaoDTO>(existingByKey);
+            }
+
             var agora = DateTime.UtcNow;
             var transacao = transactionRequest.ToDomain();
             transacao.UserId = userId;
             transacao.DataMovimentacao = NormalizarDataUtc(transacao.DataMovimentacao);
+            transacao.Competence = Transacao.FormatCompetence(transacao.DataMovimentacao);
+            transacao.IdempotencyKey = cleanKey;
             transacao.CreatedAt = agora;
             transacao.UpdatedAt = agora;
             transacao.Titulo = transacao.Titulo?.Trim();
@@ -173,6 +198,31 @@ namespace Fin.Application.Services
             if (categoria is null)
                 return null;
 
+            if (_walletRepository is not null)
+            {
+                if (string.IsNullOrWhiteSpace(transacao.WalletId))
+                {
+                    await ExecuteAsync(async () => await _walletRepository.EnsureDefaultWalletAsync(userId));
+                    var defaultWallet = await ExecuteAsync(async () => await _walletRepository.GetDefaultByUserIdAsync(userId));
+                    transacao.WalletId = defaultWallet?.Id;
+                }
+                else
+                {
+                    var wallet = await ExecuteAsync(async () => await _walletRepository.GetByIdAsync(transacao.WalletId, userId));
+                    if (wallet is null || !wallet.IsActive)
+                        return RetornaErroProcessamento<TransacaoDTO>("Carteira inválida!");
+                }
+            }
+
+            List<string> validTagIds = new();
+            if (_tagRepository is not null && transactionRequest.TagIds is { Count: > 0 })
+            {
+                var foundTags = await ExecuteAsync(async () => await _tagRepository.GetByIdsAsync(userId, transactionRequest.TagIds));
+                validTagIds = foundTags?.Select(t => t.Id).ToList() ?? new List<string>();
+                foreach (var tagId in validTagIds)
+                    transacao.TransactionTags.Add(new TransactionTag { TransactionId = transacao.Id, TagId = tagId });
+            }
+
             return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
                 List<Transacao> filhas = new();
@@ -185,6 +235,17 @@ namespace Fin.Application.Services
                 else if (parcelado)
                 {
                     filhas = AplicarParcelamento(transacao, transacao.Titulo, transacao.Valor, transacao.Parcelas!.Value);
+                }
+
+                foreach (var filha in filhas)
+                {
+                    filha.WalletId = transacao.WalletId;
+                    filha.Nature = transacao.Nature;
+                    filha.Origin = transacao.Origin;
+                    filha.Competence = Transacao.FormatCompetence(filha.DataMovimentacao);
+                    filha.Status = TransactionStatus.Pending;
+                    foreach (var tagId in validTagIds)
+                        filha.TransactionTags.Add(new TransactionTag { TransactionId = filha.Id, TagId = tagId });
                 }
 
                 if (!await ExecuteAsync(async () => await _repository.AddAsync(transacao)))
@@ -213,6 +274,90 @@ namespace Fin.Application.Services
                 transacao.Categoria = categoria;
                 return _mapper.Map<TransacaoDTO>(transacao);
             }));
+        }
+
+        public async Task<TransacaoDTO?> SettleTransactionAsync(string id, string userId)
+        {
+            var existente = await ExecuteAsync(async () => await _repository.GetByIdAsync(id, userId));
+            if (existente is null)
+                return RetornaErroProcessamento<TransacaoDTO>("Transação não encontrada!");
+
+            if (existente.UserId != userId)
+                return RetornaErroProcessamento<TransacaoDTO>("Você não tem permissão para efetivar essa transação!");
+
+            if (existente.Status == TransactionStatus.Cancelled)
+                return RetornaErroProcessamento<TransacaoDTO>("Não é possível efetivar uma transação cancelada!");
+
+            if (existente.Status == TransactionStatus.Settled)
+                return _mapper.Map<TransacaoDTO>(existente);
+
+            existente.Settle();
+            if (!await ExecuteAsync(async () => await _repository.UpdateAsync(existente)))
+                return RetornaErroProcessamento<TransacaoDTO>("Falha ao efetivar transação!");
+
+            return _mapper.Map<TransacaoDTO>(existente);
+        }
+
+        public async Task<TransacaoDTO?> CreateRefundAsync(CreateRefundRequest request, string userId, string? idempotencyKey = null)
+        {
+            var cleanKey = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim();
+            if (cleanKey is not null)
+            {
+                var existingByKey = await ExecuteAsync(async () => await _repository.GetByIdempotencyKeyAsync(userId, cleanKey));
+                if (existingByKey is not null)
+                    return _mapper.Map<TransacaoDTO>(existingByKey);
+            }
+
+            if (string.IsNullOrWhiteSpace(request.RelatedTransactionId))
+                return RetornaErroProcessamento<TransacaoDTO>("A transação original é obrigatória para registrar um estorno!");
+
+            if (request.Amount <= 0)
+                return RetornaErroProcessamento<TransacaoDTO>("O valor do estorno deve ser maior que zero!");
+
+            var original = await ExecuteAsync(async () => await _repository.GetByIdAsync(request.RelatedTransactionId, userId, asNoTracking: true));
+            if (original is null || original.UserId != userId)
+                return RetornaErroProcessamento<TransacaoDTO>("Transação original não encontrada!");
+
+            if (original.Type != TransacaoType.Despesa || original.Nature == TransactionNature.Refund)
+                return RetornaErroProcessamento<TransacaoDTO>("Estornos só podem ser vinculados a transações de despesa!");
+
+            if (original.Status == TransactionStatus.Cancelled)
+                return RetornaErroProcessamento<TransacaoDTO>("Não é possível estornar uma transação cancelada!");
+
+            var alreadyRefunded = await ExecuteAsync(async () => await _repository.GetRefundedAmountAsync(original.Id));
+            if (alreadyRefunded + request.Amount > original.Valor)
+                return RetornaErroProcessamento<TransacaoDTO>(
+                    $"O valor do estorno excede o saldo estornável da despesa original (disponível: {original.Valor - alreadyRefunded:F2})!");
+
+            var refundDateUtc = NormalizarDataUtc(request.RefundDate);
+            var now = DateTime.UtcNow;
+            var refund = new Transacao
+            {
+                UserId = userId,
+                Type = TransacaoType.Despesa,
+                Nature = TransactionNature.Refund,
+                Status = TransactionStatus.Settled,
+                Origin = request.Origin,
+                IdempotencyKey = cleanKey,
+                Titulo = string.IsNullOrWhiteSpace(request.Description)
+                    ? $"Estorno: {original.Titulo}"
+                    : request.Description.Trim(),
+                Valor = request.Amount,
+                CategoriaId = original.CategoriaId,
+                WalletId = original.WalletId,
+                RelatedTransactionId = original.Id,
+                DataMovimentacao = refundDateUtc,
+                Competence = Transacao.FormatCompetence(refundDateUtc),
+                IsRecurring = false,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+
+            if (!await ExecuteAsync(async () => await _repository.AddAsync(refund)))
+                return RetornaErroProcessamento<TransacaoDTO>("Falha ao registrar estorno!");
+
+            refund.Categoria = original.Categoria;
+            return _mapper.Map<TransacaoDTO>(refund);
         }
 
         #endregion
