@@ -455,7 +455,17 @@ SET
     ""Nature"" = CASE WHEN t.""Type"" = 0 THEN 0 ELSE 1 END,
     ""Status"" = 1,
     ""Origin"" = 0,
-    ""Competence"" = to_char(t.""DataMovimentacao"" AT TIME ZONE 'UTC', 'YYYY-MM');
+    ""Competence"" = COALESCE(
+        to_char(
+            CASE
+                WHEN t.""DataMovimentacao"" IS NOT NULL AND isfinite(t.""DataMovimentacao"") THEN t.""DataMovimentacao""
+                WHEN t.""CreatedAt"" IS NOT NULL AND isfinite(t.""CreatedAt"") THEN t.""CreatedAt""
+                ELSE NOW()
+            END AT TIME ZONE 'UTC',
+            'YYYY-MM'
+        ),
+        ''
+    );
 
 INSERT INTO ""InstallmentPlans"" (""Id"", ""UserId"", ""OriginalDescription"", ""TotalAmount"", ""TotalInstallments"", ""StartDate"", ""CategoryId"", ""WalletId"", ""Status"", ""CreatedAt"", ""UpdatedAt"")
 SELECT
@@ -464,7 +474,11 @@ SELECT
     regexp_replace(p.""Titulo"", '\s*\(\d+/\d+\)\s*$', ''),
     COALESCE((SELECT SUM(c.""Valor"") FROM ""Transactions"" c WHERE c.""Id"" = p.""Id"" OR c.""ParentTransactionId"" = p.""Id""), p.""Valor""),
     p.""Parcelas"",
-    p.""DataMovimentacao"",
+    CASE
+        WHEN p.""DataMovimentacao"" IS NOT NULL AND isfinite(p.""DataMovimentacao"") THEN p.""DataMovimentacao""
+        WHEN p.""CreatedAt"" IS NOT NULL AND isfinite(p.""CreatedAt"") THEN p.""CreatedAt""
+        ELSE NOW() AT TIME ZONE 'UTC'
+    END,
     p.""CategoriaId"",
     p.""WalletId"",
     0,
@@ -488,14 +502,37 @@ SELECT
     p.""Valor"",
     2,
     0,
-    EXTRACT(DAY FROM p.""DataMovimentacao"" AT TIME ZONE 'UTC')::int,
+    COALESCE(
+        EXTRACT(DAY FROM (
+            CASE
+                WHEN p.""DataMovimentacao"" IS NOT NULL AND isfinite(p.""DataMovimentacao"") THEN p.""DataMovimentacao""
+                WHEN p.""CreatedAt"" IS NOT NULL AND isfinite(p.""CreatedAt"") THEN p.""CreatedAt""
+                ELSE NOW()
+            END AT TIME ZONE 'UTC'
+        ))::int,
+        1
+    ),
     TRUE,
     p.""CategoriaId"",
     p.""WalletId"",
     0,
-    p.""DataMovimentacao"",
+    CASE
+        WHEN p.""DataMovimentacao"" IS NOT NULL AND isfinite(p.""DataMovimentacao"") THEN p.""DataMovimentacao""
+        WHEN p.""CreatedAt"" IS NOT NULL AND isfinite(p.""CreatedAt"") THEN p.""CreatedAt""
+        ELSE NOW() AT TIME ZONE 'UTC'
+    END,
     p.""RecorrenciaEndDate"",
-    to_char(p.""DataMovimentacao"" AT TIME ZONE 'UTC', 'YYYY-MM'),
+    COALESCE(
+        to_char(
+            CASE
+                WHEN p.""DataMovimentacao"" IS NOT NULL AND isfinite(p.""DataMovimentacao"") THEN p.""DataMovimentacao""
+                WHEN p.""CreatedAt"" IS NOT NULL AND isfinite(p.""CreatedAt"") THEN p.""CreatedAt""
+                ELSE NOW()
+            END AT TIME ZONE 'UTC',
+            'YYYY-MM'
+        ),
+        ''
+    ),
     p.""CreatedAt"",
     p.""UpdatedAt""
 FROM ""Transactions"" p
