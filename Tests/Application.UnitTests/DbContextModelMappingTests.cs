@@ -60,9 +60,14 @@ namespace Application.UnitTests
             Assert.True(categoriaFk.IsRequired);
 
             var parentFk = entityType.GetForeignKeys()
-                .Single(fk => fk.PrincipalEntityType.ClrType == typeof(Transacao));
+                .Single(fk => fk.Properties.Any(p => p.Name == nameof(Transacao.ParentTransactionId)));
             Assert.Equal(DeleteBehavior.Cascade, parentFk.DeleteBehavior);
             Assert.False(parentFk.IsRequired);
+
+            var relatedFk = entityType.GetForeignKeys()
+                .Single(fk => fk.Properties.Any(p => p.Name == nameof(Transacao.RelatedTransactionId)));
+            Assert.Equal(DeleteBehavior.Restrict, relatedFk.DeleteBehavior);
+            Assert.False(relatedFk.IsRequired);
         }
 
         [Fact]
@@ -82,7 +87,7 @@ namespace Application.UnitTests
             var includedProperties = periodIndex.GetIncludeProperties();
             Assert.NotNull(includedProperties);
             Assert.Equal(
-                new[] { nameof(Transacao.Type), nameof(Transacao.Valor) },
+                new[] { nameof(Transacao.Type), nameof(Transacao.Valor), nameof(Transacao.Status), nameof(Transacao.Nature) },
                 includedProperties.ToArray());
 
             var catIndex = entityType.GetIndexes()
