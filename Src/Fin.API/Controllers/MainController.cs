@@ -2,7 +2,7 @@
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Fin.Application.Notificacoes;
 using Fin.Application.DTOs;
-using Jovanne.Jwks.Client.Extensions;
+using Fin.API.Extensions;
 
 namespace Fin.Api.Controllers
 {

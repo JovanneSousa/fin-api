@@ -19,13 +19,13 @@ namespace Fin.Domain.Validations
                 .MaximumLength(100)
                 .WithMessage("O nome deve ter no máximo 100 caracteres");
 
-           RuleFor(u => u.Nome)
+            RuleFor(u => u.Email)
                 .NotEmpty()
                 .WithMessage("O email do usuário é obrigatório")
                 .MinimumLength(2)
                 .WithMessage("O email deve ter pelo menos 2 caracteres")
-                .MaximumLength(100)
-                .WithMessage("O email deve ter no máximo 100 caracteres");
+                .MaximumLength(255)
+                .WithMessage("O email deve ter no máximo 255 caracteres");
         }
     }
 }

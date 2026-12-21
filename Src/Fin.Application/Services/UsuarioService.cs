@@ -42,6 +42,38 @@ namespace Fin.Application.Services
             return true;
         }
 
+        public async Task<bool> GarantirUsuarioAsync(string id, string nome, string email, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(id))
+                return false;
+
+            var normalizedName = string.IsNullOrWhiteSpace(nome) ? id.Trim() : nome.Trim();
+            if (normalizedName.Length > 150)
+                normalizedName = normalizedName[..150];
+
+            var normalizedEmail = string.IsNullOrWhiteSpace(email) ? string.Empty : email.Trim();
+            if (normalizedEmail.Length > 255)
+                normalizedEmail = normalizedEmail[..255];
+
+            var usuario = new Usuario
+            {
+                Id = id.Trim(),
+                Nome = normalizedName,
+                Email = normalizedEmail
+            };
+
+            var result = await ExecuteAsync(
+                async () => await _usuarioRepository.UpsertUsuarioAsync(usuario, ct));
+
+            if (!result)
+            {
+                _logger.LogError("Falha ao sincronizar (JIT) usuário {UsuarioId}", usuario.Id);
+                return false;
+            }
+
+            return true;
+        }
+
         public async Task<UsuarioDTO> BuscarUsuarioPorIdAsync(string id)
         {
             var user = await ExecuteAsync(
