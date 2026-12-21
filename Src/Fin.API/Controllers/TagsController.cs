@@ -23,27 +23,27 @@ public class TagsController : MainController
     }
 
     [HttpGet]
-    [ClaimsAuthorize("FIN:TAG_LER")]
+    [ClaimsAuthorize("FIN:TRN_LER")]
     [ProducesResponseType(typeof(ResponseSuccessDTO<IReadOnlyList<TagResponse>>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<TagResponse>>> GetAll([FromQuery] string? q, CancellationToken ct)
         => CustomResponse(await _tagService.ListAsync(UsuarioId, q, ct));
 
     [HttpPost]
-    [ClaimsAuthorize("FIN:TAG_GERENCIAR")]
+    [ClaimsAuthorize("FIN:TRN_CRIAR")]
     [ProducesResponseType(typeof(ResponseSuccessDTO<TagResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<TagResponse>> Create([FromBody] CreateTagRequest request, CancellationToken ct)
         => CustomResponse(await _tagService.CreateAsync(request, UsuarioId, ct));
 
     [HttpPut("{id}")]
-    [ClaimsAuthorize("FIN:TAG_GERENCIAR")]
+    [ClaimsAuthorize("FIN:TRN_EDITAR")]
     [ProducesResponseType(typeof(ResponseSuccessDTO<TagResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<TagResponse>> Update(string id, [FromBody] UpdateTagRequest request, CancellationToken ct)
         => CustomResponse(await _tagService.UpdateAsync(id, request, UsuarioId, ct));
 
     [HttpDelete("{id}")]
-    [ClaimsAuthorize("FIN:TAG_GERENCIAR")]
+    [ClaimsAuthorize("FIN:TRN_EXCLUIR")]
     [ProducesResponseType(typeof(ResponseSuccessDTO<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<bool>> Delete(string id, CancellationToken ct)

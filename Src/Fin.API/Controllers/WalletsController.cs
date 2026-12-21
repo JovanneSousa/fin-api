@@ -23,13 +23,13 @@ public class WalletsController : MainController
     }
 
     [HttpGet]
-    [ClaimsAuthorize("FIN:CAR_LER")]
+    [ClaimsAuthorize("FIN:TRN_LER")]
     [ProducesResponseType(typeof(ResponseSuccessDTO<IReadOnlyList<WalletResponse>>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<WalletResponse>>> GetAll(CancellationToken ct)
         => CustomResponse(await _walletService.GetActiveWalletsAsync(UsuarioId, ct));
 
     [HttpGet("resolve")]
-    [ClaimsAuthorize("FIN:CAR_LER")]
+    [ClaimsAuthorize("FIN:TRN_LER")]
     [ProducesResponseType(typeof(ResponseSuccessDTO<IReadOnlyList<WalletResponse>>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<WalletResponse>>> Resolve([FromQuery] string? q, CancellationToken ct)
         => CustomResponse(await _walletService.ResolveAsync(UsuarioId, q ?? string.Empty, ct));
