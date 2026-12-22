@@ -49,7 +49,6 @@ namespace Fin.Domain.Models
         public RecurrenceRule? RecurrenceRule { get; set; }
         public string? RelatedTransactionId { get; set; }
         public Transacao? RelatedTransaction { get; set; }
-        public ICollection<TransactionTag> TransactionTags { get; set; } = new List<TransactionTag>();
 
         public static string FormatCompetence(DateTime date)
             => $"{date.Year:D4}-{date.Month:D2}";

@@ -19,7 +19,6 @@ namespace Fin.Application.Services
         private readonly ITransacaoRepository _repository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly IMapper _mapper;
-        private readonly ITagRepository? _tagRepository;
         private readonly ICreditCardRepository? _creditCardRepository;
         private readonly IInvoiceRepository? _invoiceRepository;
         private readonly IInstallmentPlanRepository? _installmentPlanRepository;
@@ -35,7 +34,6 @@ namespace Fin.Application.Services
             IMapper mapper,
             ILogger<TransactionService> logger = null,
             IWalletRepository? walletRepository = null,
-            ITagRepository? tagRepository = null,
             ICreditCardRepository? creditCardRepository = null,
             IInvoiceRepository? invoiceRepository = null,
             IInstallmentPlanRepository? installmentPlanRepository = null,
@@ -47,7 +45,6 @@ namespace Fin.Application.Services
             _repository = repository;
             _unitOfWork = unitOfWork;
             _mapper = mapper;
-            _tagRepository = tagRepository;
             _creditCardRepository = creditCardRepository;
             _invoiceRepository = invoiceRepository;
             _installmentPlanRepository = installmentPlanRepository;
@@ -238,15 +235,6 @@ namespace Fin.Application.Services
                     return null;
             }
 
-            List<string> validTagIds = new();
-            if (_tagRepository is not null && transactionRequest.TagIds is { Count: > 0 })
-            {
-                var foundTags = await ExecuteAsync(async () => await _tagRepository.GetByIdsAsync(userId, transactionRequest.TagIds));
-                validTagIds = foundTags?.Select(t => t.Id).ToList() ?? new List<string>();
-                foreach (var tagId in validTagIds)
-                    transacao.TransactionTags.Add(new TransactionTag { TransactionId = transacao.Id, TagId = tagId });
-            }
-
             return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
                 List<Transacao> filhas = new();
@@ -291,8 +279,6 @@ namespace Fin.Application.Services
                     filha.Competence = Transacao.FormatCompetence(filha.DataMovimentacao);
                     filha.Status = creditCard is not null ? TransactionStatus.Settled : TransactionStatus.Pending;
                     filha.InstallmentPlanId = installmentPlan?.Id;
-                    foreach (var tagId in validTagIds)
-                        filha.TransactionTags.Add(new TransactionTag { TransactionId = filha.Id, TagId = tagId });
                 }
 
                 if (installmentPlan is not null && _installmentPlanRepository is not null)
@@ -506,18 +492,6 @@ namespace Fin.Application.Services
                 ? Task.CompletedTask
                 : _invoiceAllocation.RecalculateInvoicesAsync(invoiceIds, userId);
 
-        private async Task<List<string>?> ResolverTagsParaAtualizacaoAsync(List<string>? requestedTagIds, string userId)
-        {
-            if (requestedTagIds is null || _tagRepository is null)
-                return null;
-
-            if (requestedTagIds.Count == 0)
-                return new List<string>();
-
-            var foundTags = await ExecuteAsync(async () => await _tagRepository.GetByIdsAsync(userId, requestedTagIds));
-            return foundTags?.Select(t => t.Id).ToList() ?? new List<string>();
-        }
-
         private async Task<TransacaoDTO> AtualizarFilhaAsync(Transacao existente, TransacaoDTO dto, string userId)
         {
             if (!await ValidarFaturasAbertasParaMutacaoAsync(new[] { existente.InvoiceId }, userId))
@@ -555,8 +529,6 @@ namespace Fin.Application.Services
             if (categoria is null)
                 return null;
 
-            var resolvedTagIds = await ResolverTagsParaAtualizacaoAsync(dto.TagIds, userId);
-
             return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
                 existente.Titulo = candidato.Titulo;
@@ -576,9 +548,6 @@ namespace Fin.Application.Services
                     _logger.LogError("Falha ao atualizar transação filha {TransacaoId} para o usuário {UserId}", existente.Id, userId);
                     return RetornaErroProcessamento<TransacaoDTO>("Falha ao atualizar transação!");
                 }
-
-                if (resolvedTagIds is not null)
-                    await ExecuteAsync(async () => await _repository.ReplaceTagsAsync(existente.Id, resolvedTagIds));
 
                 await RecalcularFaturasAsync(new[] { existente.InvoiceId }, userId);
 
@@ -644,8 +613,6 @@ namespace Fin.Application.Services
             var categoria = await ValidarAsync(candidato, userId, existente.CategoriaId);
             if (categoria is null)
                 return null;
-
-            var resolvedTagIds = await ResolverTagsParaAtualizacaoAsync(dto.TagIds, userId);
 
             return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
@@ -721,9 +688,6 @@ namespace Fin.Application.Services
                     _logger.LogError("Falha ao persistir {Quantidade} novas transações filhas da transação {ParentTransactionId}", novasFilhas.Count, existente.Id);
                     return RetornaErroProcessamento<TransacaoDTO>("Houve um erro ao salvar as parcelas/recorrências!");
                 }
-
-                if (resolvedTagIds is not null)
-                    await ExecuteAsync(async () => await _repository.ReplaceTagsAsync(existente.Id, resolvedTagIds));
 
                 await RecalcularFaturasAsync(affectedInvoiceIds, userId);
 

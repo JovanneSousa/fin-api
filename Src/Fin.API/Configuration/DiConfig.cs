@@ -27,8 +27,6 @@ namespace Fin.Api.Configuration
             services.AddScoped<ICategoriaService, CategoriaService>();
             services.AddScoped<IWalletRepository, WalletRepository>();
             services.AddScoped<IWalletService, WalletService>();
-            services.AddScoped<ITagRepository, TagRepository>();
-            services.AddScoped<ITagService, TagService>();
             services.AddScoped<IInstallmentPlanRepository, InstallmentPlanRepository>();
             services.AddScoped<IInstallmentService, InstallmentService>();
             services.AddScoped<IRecurrenceRuleRepository, RecurrenceRuleRepository>();

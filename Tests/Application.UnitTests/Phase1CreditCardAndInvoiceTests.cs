@@ -113,13 +113,12 @@ public class Phase1CreditCardAndInvoiceTests
         var walletRepo = new WalletRepository(context);
         var txRepo = new TransacaoRepository(context);
         var catRepo = new CategoriaRepository(context);
-        var tagRepo = new TagRepository(context);
         var notificador = new Notificador();
         var uow = new UnitOfWork(context, notificador);
 
         var cardService = new CreditCardService(cardRepo, invRepo, walletRepo, notificador);
         var invService = new InvoiceService(invRepo, cardRepo, walletRepo, txRepo, catRepo, uow, notificador);
-        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, tagRepo, cardRepo, invRepo);
+        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, cardRepo, invRepo);
 
         var card = await cardService.CreateAsync(new CreateCreditCardRequest
         {
@@ -209,13 +208,12 @@ public class Phase1CreditCardAndInvoiceTests
         var walletRepo = new WalletRepository(context);
         var txRepo = new TransacaoRepository(context);
         var catRepo = new CategoriaRepository(context);
-        var tagRepo = new TagRepository(context);
         var notificador = new Notificador();
         var uow = new UnitOfWork(context, notificador);
 
         var cardService = new CreditCardService(cardRepo, invRepo, walletRepo, notificador);
         var invService = new InvoiceService(invRepo, cardRepo, walletRepo, txRepo, catRepo, uow, notificador);
-        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, tagRepo, cardRepo, invRepo);
+        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, cardRepo, invRepo);
 
         var card = await cardService.CreateAsync(new CreateCreditCardRequest
         {
@@ -331,14 +329,13 @@ public class Phase1CreditCardAndInvoiceTests
         var walletRepo = new WalletRepository(context);
         var txRepo = new TransacaoRepository(context);
         var catRepo = new CategoriaRepository(context);
-        var tagRepo = new TagRepository(context);
         var planRepo = new InstallmentPlanRepository(context);
         var notificador = new Notificador();
         var uow = new UnitOfWork(context, notificador);
 
         var cardService = new CreditCardService(cardRepo, invRepo, walletRepo, notificador);
         var invService = new InvoiceService(invRepo, cardRepo, walletRepo, txRepo, catRepo, uow, notificador);
-        var instService = new InstallmentService(planRepo, txRepo, catRepo, walletRepo, tagRepo, uow, notificador, null, cardRepo, invRepo);
+        var instService = new InstallmentService(planRepo, txRepo, catRepo, walletRepo, uow, notificador, null, cardRepo, invRepo);
 
         var card = await cardService.CreateAsync(new CreateCreditCardRequest
         {
@@ -396,14 +393,13 @@ public class Phase1CreditCardAndInvoiceTests
         var walletRepo = new WalletRepository(context);
         var txRepo = new TransacaoRepository(context);
         var catRepo = new CategoriaRepository(context);
-        var tagRepo = new TagRepository(context);
         var planRepo = new InstallmentPlanRepository(context);
         var notificador = new Notificador();
         var uow = new UnitOfWork(context, notificador);
 
         var cardService = new CreditCardService(cardRepo, invRepo, walletRepo, notificador);
         var invService = new InvoiceService(invRepo, cardRepo, walletRepo, txRepo, catRepo, uow, notificador);
-        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, tagRepo, cardRepo, invRepo, planRepo);
+        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, cardRepo, invRepo, planRepo);
 
         var card = await cardService.CreateAsync(new CreateCreditCardRequest
         {
@@ -466,13 +462,12 @@ public class Phase1CreditCardAndInvoiceTests
         var walletRepo = new WalletRepository(context);
         var txRepo = new TransacaoRepository(context);
         var catRepo = new CategoriaRepository(context);
-        var tagRepo = new TagRepository(context);
         var notificador = new Notificador();
         var uow = new UnitOfWork(context, notificador);
 
         var cardService = new CreditCardService(cardRepo, invRepo, walletRepo, notificador);
         var invService = new InvoiceService(invRepo, cardRepo, walletRepo, txRepo, catRepo, uow, notificador);
-        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, tagRepo, cardRepo, invRepo);
+        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, cardRepo, invRepo);
 
         var cardA = await cardService.CreateAsync(new CreateCreditCardRequest
         {

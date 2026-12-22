@@ -15,7 +15,6 @@ public class InstallmentService : BaseService, IInstallmentService
 {
     private readonly IInstallmentPlanRepository _planRepository;
     private readonly ITransacaoRepository _transacaoRepository;
-    private readonly ITagRepository _tagRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICategoryValidator _categoryValidator;
     private readonly IWalletResolver _walletResolver;
@@ -26,7 +25,6 @@ public class InstallmentService : BaseService, IInstallmentService
         ITransacaoRepository transacaoRepository,
         ICategoriaRepository categoriaRepository,
         IWalletRepository walletRepository,
-        ITagRepository tagRepository,
         IUnitOfWork unitOfWork,
         INotificador notificador,
         ILogger<InstallmentService>? logger = null,
@@ -39,7 +37,6 @@ public class InstallmentService : BaseService, IInstallmentService
     {
         _planRepository = planRepository;
         _transacaoRepository = transacaoRepository;
-        _tagRepository = tagRepository;
         _unitOfWork = unitOfWork;
         _categoryValidator = categoryValidator ?? new CategoryValidator(categoriaRepository, notificador);
         _walletResolver = walletResolver ?? new WalletResolver(walletRepository, notificador);
@@ -116,13 +113,6 @@ public class InstallmentService : BaseService, IInstallmentService
                 return null;
         }
 
-        IReadOnlyList<string> validTagIds = Array.Empty<string>();
-        if (request.TagIds is { Count: > 0 })
-        {
-            var foundTags = await ExecuteAsync(async () => await _tagRepository.GetByIdsAsync(userId, request.TagIds, ct));
-            validTagIds = foundTags?.Select(t => t.Id).ToList() ?? new List<string>();
-        }
-
         var now = DateTime.UtcNow;
         var plan = new InstallmentPlan
         {
@@ -144,8 +134,7 @@ public class InstallmentService : BaseService, IInstallmentService
 
         var transactions = plan.GenerateInstallments(
             creditCard is not null ? TransactionStatus.Settled : request.FirstInstallmentStatus,
-            request.Origin,
-            validTagIds).ToList();
+            request.Origin).ToList();
 
         return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>
         {
