@@ -42,6 +42,7 @@ namespace Fin.Domain.Models
         public string? WalletId { get; set; }
         public Wallet? Wallet { get; set; }
         public string? InvoiceId { get; set; }
+        public Invoice? Invoice { get; set; }
         public string? InstallmentPlanId { get; set; }
         public InstallmentPlan? InstallmentPlan { get; set; }
         public string? RecurrenceRuleId { get; set; }

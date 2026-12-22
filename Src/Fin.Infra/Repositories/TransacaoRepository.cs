@@ -36,6 +36,7 @@ namespace Fin.Infra.Repositories
                     .AsNoTracking()
                     .Where(t => t.UserId == userId
                                 && t.DataMovimentacao <= date
+                                && t.InvoiceId == null
                                 && t.Status != TransactionStatus.Cancelled
                                 && t.Nature != TransactionNature.Transfer);
 
@@ -82,7 +83,8 @@ namespace Fin.Infra.Repositories
                                 t.DataMovimentacao >= dataInicial &&
                                 t.DataMovimentacao <= dataFinal &&
                                 t.Status != TransactionStatus.Cancelled &&
-                                t.Nature != TransactionNature.Transfer)
+                                t.Nature != TransactionNature.Transfer &&
+                                t.Nature != TransactionNature.InvoiceSettlement)
                     .Select(t => new
                     {
                         t.DataMovimentacao.Year,
@@ -182,6 +184,8 @@ namespace Fin.Infra.Repositories
                     .Include(t => t.TransactionTags)
                         .ThenInclude(tt => tt.Tag)
                             .ThenInclude(tag => tag.Cor)
+                    .Include(t => t.Invoice)
+                        .ThenInclude(i => i.CreditCard)
                     .FirstOrDefaultAsync(t => t.Id == id);
             });
 
@@ -218,6 +222,8 @@ namespace Fin.Infra.Repositories
                     .Include(t => t.TransactionTags)
                         .ThenInclude(tt => tt.Tag)
                             .ThenInclude(tag => tag.Cor)
+                    .Include(t => t.Invoice)
+                        .ThenInclude(i => i.CreditCard)
                     .ToListAsync();
 
                 return ((IEnumerable<Transacao>)items, totalCount);
@@ -274,6 +280,8 @@ namespace Fin.Infra.Repositories
                         .Include(t => t.TransactionTags)
                             .ThenInclude(tt => tt.Tag)
                                 .ThenInclude(tag => tag.Cor)
+                        .Include(t => t.Invoice)
+                            .ThenInclude(i => i.CreditCard)
                         .ToListAsync();
             });
 

@@ -12,6 +12,7 @@ public class Usuario : Entity
     public ICollection<Tag> Tags { get; set; } = new List<Tag>();
     public ICollection<InstallmentPlan> InstallmentPlans { get; set; } = new List<InstallmentPlan>();
     public ICollection<RecurrenceRule> RecurrenceRules { get; set; } = new List<RecurrenceRule>();
+    public ICollection<CreditCard> CreditCards { get; set; } = new List<CreditCard>();
     public ValidationResult ValidationResult { get; private set; }
 
     public bool EhValido()

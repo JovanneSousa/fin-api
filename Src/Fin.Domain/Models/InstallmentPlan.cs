@@ -14,6 +14,7 @@ public class InstallmentPlan : Entity
     public string? WalletId { get; set; }
     public Wallet? Wallet { get; set; }
     public string? CreditCardId { get; set; }
+    public CreditCard? CreditCard { get; set; }
     public InstallmentPlanStatus Status { get; set; } = InstallmentPlanStatus.Active;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;

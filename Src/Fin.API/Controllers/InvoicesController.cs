@@ -1,0 +1,66 @@
+using Fin.API.Extensions;
+using Fin.Application.DTOs;
+using Fin.Application.Interfaces.Services;
+using Fin.Application.Notificacoes;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Fin.Api.Controllers;
+
+[ApiController]
+[Route("api/invoices")]
+[Authorize]
+public class InvoicesController : MainController
+{
+    private readonly IInvoiceService _invoiceService;
+
+    public InvoicesController(
+        IInvoiceService invoiceService,
+        IUser appUser,
+        INotificador notificador) : base(notificador, appUser)
+    {
+        _invoiceService = invoiceService;
+    }
+
+    [HttpGet("{id}")]
+    [ClaimsAuthorize("FIN:TRN_LER")]
+    [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<InvoiceResponse>> GetById(string id, CancellationToken ct)
+        => CustomResponse(await _invoiceService.GetByIdAsync(id, UsuarioId, ct));
+
+    [HttpGet("card/{cardId}/competence/{competence}")]
+    [ClaimsAuthorize("FIN:TRN_LER")]
+    [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<InvoiceResponse>> GetByCardAndCompetence(string cardId, string competence, CancellationToken ct)
+        => CustomResponse(await _invoiceService.GetByCardAndCompetenceAsync(cardId, UsuarioId, competence, ct));
+
+    [HttpPost("{id}/pay")]
+    [ClaimsAuthorize("FIN:TRN_EDITAR")]
+    [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<InvoiceResponse>> Pay(string id, [FromBody] PayInvoiceRequest request, CancellationToken ct)
+        => CustomResponse(await _invoiceService.PayAsync(id, request, UsuarioId, ct));
+
+    [HttpPost("{id}/carry-over")]
+    [ClaimsAuthorize("FIN:TRN_EDITAR")]
+    [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<InvoiceResponse>> CarryOver(string id, CancellationToken ct)
+        => CustomResponse(await _invoiceService.CarryOverRemainingBalanceAsync(id, UsuarioId, ct));
+
+    [HttpPost("{id}/refund")]
+    [ClaimsAuthorize("FIN:TRN_CRIAR")]
+    [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<InvoiceResponse>> ApplyRefund(string id, [FromBody] InvoiceRefundRequest request, CancellationToken ct)
+        => CustomResponse(await _invoiceService.ApplyRefundAsync(id, request, UsuarioId, ct));
+
+    [HttpPost("{id}/anticipate")]
+    [ClaimsAuthorize("FIN:TRN_EDITAR")]
+    [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<InvoiceResponse>> Anticipate(string id, [FromBody] AnticipateInstallmentsRequest request, CancellationToken ct)
+        => CustomResponse(await _invoiceService.AnticipateInstallmentsAsync(id, request, UsuarioId, ct));
+}

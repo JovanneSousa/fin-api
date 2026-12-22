@@ -388,7 +388,7 @@ public class Phase0DomainAndServicesTests
         var uow = new UnitOfWork(context, notificador);
 
         var instService = new InstallmentService(planRepo, txRepo, catRepo, walletRepo, tagRepo, uow, notificador);
-        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, tagRepo, planRepo);
+        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, tagRepo, installmentPlanRepository: planRepo);
 
         var plan = await instService.CreateAsync(new CreateInstallmentPlanRequest
         {
