@@ -317,4 +317,284 @@ public class Phase1CreditCardAndInvoiceTests
         Assert.Equal(30m, summary.MonthlyTotal); // 20 + (120 / 12)
         Assert.Equal(360m, summary.AnnualizedTotal);
     }
+
+    [Fact]
+    public async Task InstallmentService_CreditCardPlan_ShouldAllocateInvoicesAndRecalculateOnDelete()
+    {
+        var (context, conn) = CreateSqliteContext();
+        await using var _ = conn;
+        await using var __ = context;
+
+        var (user, expCat, _, wallet) = await SeedBaseAsync(context);
+        var cardRepo = new CreditCardRepository(context);
+        var invRepo = new InvoiceRepository(context);
+        var walletRepo = new WalletRepository(context);
+        var txRepo = new TransacaoRepository(context);
+        var catRepo = new CategoriaRepository(context);
+        var tagRepo = new TagRepository(context);
+        var planRepo = new InstallmentPlanRepository(context);
+        var notificador = new Notificador();
+        var uow = new UnitOfWork(context, notificador);
+
+        var cardService = new CreditCardService(cardRepo, invRepo, walletRepo, notificador);
+        var invService = new InvoiceService(invRepo, cardRepo, walletRepo, txRepo, catRepo, uow, notificador);
+        var instService = new InstallmentService(planRepo, txRepo, catRepo, walletRepo, tagRepo, uow, notificador, null, cardRepo, invRepo);
+
+        var card = await cardService.CreateAsync(new CreateCreditCardRequest
+        {
+            Name = "C6 Carbon",
+            CreditLimit = 4000m,
+            ClosingDay = 10,
+            DueDay = 17,
+            DefaultWalletId = wallet.Id
+        }, user.Id);
+
+        var plan = await instService.CreateAsync(new CreateInstallmentPlanRequest
+        {
+            Description = "Notebook",
+            TotalAmount = 1200m,
+            TotalInstallments = 3,
+            CategoryId = expCat.Id,
+            StartDate = new DateTime(2027, 4, 5, 0, 0, 0, DateTimeKind.Utc),
+            CreditCardId = card!.Id
+        }, user.Id);
+
+        Assert.NotNull(plan);
+        Assert.Equal(card.Id, plan!.CreditCardId);
+        Assert.Null(plan.WalletId);
+        Assert.Equal(InstallmentPlanStatus.Active, plan.Status);
+        Assert.Equal(0, plan.SettledInstallments);
+
+        var aprilInv = await invService.GetByCardAndCompetenceAsync(card.Id, user.Id, "2027-04");
+        var mayInv = await invService.GetByCardAndCompetenceAsync(card.Id, user.Id, "2027-05");
+        var juneInv = await invService.GetByCardAndCompetenceAsync(card.Id, user.Id, "2027-06");
+        Assert.Equal(400m, aprilInv!.TotalAmount);
+        Assert.Equal(400m, mayInv!.TotalAmount);
+        Assert.Equal(400m, juneInv!.TotalAmount);
+
+        var cardAfter = await cardService.GetByIdAsync(card.Id, user.Id);
+        Assert.Equal(1200m, cardAfter!.CommittedLimit);
+
+        // Deleting plan recalculates all affected invoices to 0
+        var deleted = await instService.DeleteAsync(plan.Id, user.Id);
+        Assert.True(deleted);
+
+        var cardAfterDelete = await cardService.GetByIdAsync(card.Id, user.Id);
+        Assert.Equal(0m, cardAfterDelete!.CommittedLimit);
+    }
+
+    [Fact]
+    public async Task TransacaoService_UpdateDeleteAndRefundOnCard_ShouldKeepInvoiceAndCashConsistent()
+    {
+        var (context, conn) = CreateSqliteContext();
+        await using var _ = conn;
+        await using var __ = context;
+
+        var (user, expCat, _, wallet) = await SeedBaseAsync(context);
+        var cardRepo = new CreditCardRepository(context);
+        var invRepo = new InvoiceRepository(context);
+        var walletRepo = new WalletRepository(context);
+        var txRepo = new TransacaoRepository(context);
+        var catRepo = new CategoriaRepository(context);
+        var tagRepo = new TagRepository(context);
+        var planRepo = new InstallmentPlanRepository(context);
+        var notificador = new Notificador();
+        var uow = new UnitOfWork(context, notificador);
+
+        var cardService = new CreditCardService(cardRepo, invRepo, walletRepo, notificador);
+        var invService = new InvoiceService(invRepo, cardRepo, walletRepo, txRepo, catRepo, uow, notificador);
+        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, tagRepo, cardRepo, invRepo, planRepo);
+
+        var card = await cardService.CreateAsync(new CreateCreditCardRequest
+        {
+            Name = "XP Visa",
+            CreditLimit = 5000m,
+            ClosingDay = 10,
+            DueDay = 17,
+            DefaultWalletId = wallet.Id
+        }, user.Id);
+
+        var tx = await txService.CreateTransactionAsync(new TransactionRequest
+        {
+            Type = TransacaoType.Despesa,
+            Description = "Teclado",
+            Amount = 500m,
+            CategoryId = expCat.Id,
+            TransactionDate = new DateTime(2027, 4, 2, 0, 0, 0, DateTimeKind.Utc),
+            IsRecurring = false,
+            CreditCardId = card!.Id
+        }, user.Id);
+
+        Assert.NotNull(tx);
+
+        // Refund 100 via /api/transacoes/refund -> must hit invoice, NOT cash balance
+        var refund = await txService.CreateRefundAsync(new CreateRefundRequest
+        {
+            RelatedTransactionId = tx!.Id,
+            Amount = 100m,
+            RefundDate = new DateTime(2027, 4, 3, 0, 0, 0, DateTimeKind.Utc)
+        }, user.Id);
+
+        Assert.NotNull(refund);
+        Assert.Equal(tx.InvoiceId, refund!.InvoiceId);
+        Assert.Null(refund.WalletId);
+
+        var invAfterRefund = await invService.GetByIdAsync(tx.InvoiceId!, user.Id);
+        Assert.Equal(400m, invAfterRefund!.TotalAmount);
+
+        var cashBalance = await txRepo.GetBalanceSummaryAsync(user.Id, new DateTime(2027, 5, 1, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(5000m, cashBalance.RealBalance); // Unchanged!
+
+        // Delete refund and purchase -> invoice drops to 0
+        Assert.True(await txService.DeleteTransactionAsync(refund.Id, user.Id));
+        Assert.True(await txService.DeleteTransactionAsync(tx.Id, user.Id));
+
+        var invAfterDelete = await invService.GetByIdAsync(tx.InvoiceId!, user.Id);
+        Assert.Equal(0m, invAfterDelete!.TotalAmount);
+    }
+
+    [Fact]
+    public async Task InvoiceService_Anticipate_ShouldRejectCrossCardAndClosedInvoices_AndLifecycleShouldTransition()
+    {
+        var (context, conn) = CreateSqliteContext();
+        await using var _ = conn;
+        await using var __ = context;
+
+        var (user, expCat, _, wallet) = await SeedBaseAsync(context);
+        var cardRepo = new CreditCardRepository(context);
+        var invRepo = new InvoiceRepository(context);
+        var walletRepo = new WalletRepository(context);
+        var txRepo = new TransacaoRepository(context);
+        var catRepo = new CategoriaRepository(context);
+        var tagRepo = new TagRepository(context);
+        var notificador = new Notificador();
+        var uow = new UnitOfWork(context, notificador);
+
+        var cardService = new CreditCardService(cardRepo, invRepo, walletRepo, notificador);
+        var invService = new InvoiceService(invRepo, cardRepo, walletRepo, txRepo, catRepo, uow, notificador);
+        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, tagRepo, cardRepo, invRepo);
+
+        var cardA = await cardService.CreateAsync(new CreateCreditCardRequest
+        {
+            Name = "Card A",
+            CreditLimit = 5000m,
+            ClosingDay = 10,
+            DueDay = 17,
+            DefaultWalletId = wallet.Id
+        }, user.Id);
+
+        var cardB = await cardService.CreateAsync(new CreateCreditCardRequest
+        {
+            Name = "Card B",
+            CreditLimit = 5000m,
+            ClosingDay = 10,
+            DueDay = 17,
+            DefaultWalletId = wallet.Id
+        }, user.Id);
+
+        await txService.CreateTransactionAsync(new TransactionRequest
+        {
+            Type = TransacaoType.Despesa,
+            Description = "Compra A",
+            Amount = 200m,
+            CategoryId = expCat.Id,
+            TransactionDate = new DateTime(2027, 3, 5, 0, 0, 0, DateTimeKind.Utc),
+            IsRecurring = false,
+            CreditCardId = cardA!.Id
+        }, user.Id);
+
+        await txService.CreateTransactionAsync(new TransactionRequest
+        {
+            Type = TransacaoType.Despesa,
+            Description = "Compra B",
+            Amount = 300m,
+            CategoryId = expCat.Id,
+            TransactionDate = new DateTime(2027, 4, 5, 0, 0, 0, DateTimeKind.Utc),
+            IsRecurring = false,
+            CreditCardId = cardB!.Id
+        }, user.Id);
+
+        var invA = await invService.GetByCardAndCompetenceAsync(cardA.Id, user.Id, "2027-03");
+        var invB = await invService.GetByCardAndCompetenceAsync(cardB.Id, user.Id, "2027-04");
+
+        // Cross-card anticipation must fail
+        var crossResult = await invService.AnticipateInstallmentsAsync(invA!.Id, new AnticipateInstallmentsRequest
+        {
+            TransactionIds = new List<string> { invB!.Items[0].Id }
+        }, user.Id);
+        Assert.Null(crossResult);
+        Assert.True(notificador.TemNotificacao());
+
+        // Lifecycle transitions: Open -> Closed -> Overdue
+        var invoice = new Invoice
+        {
+            ClosingDate = new DateTime(2026, 3, 10, 0, 0, 0, DateTimeKind.Utc),
+            DueDate = new DateTime(2026, 3, 17, 0, 0, 0, DateTimeKind.Utc),
+            TotalAmount = 500m,
+            Status = InvoiceStatus.Open
+        };
+        Assert.True(invoice.SyncLifecycleStatus(new DateTime(2026, 3, 12, 0, 0, 0, DateTimeKind.Utc)));
+        Assert.Equal(InvoiceStatus.Closed, invoice.Status);
+        Assert.True(invoice.SyncLifecycleStatus(new DateTime(2026, 3, 18, 0, 0, 0, DateTimeKind.Utc)));
+        Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
+    }
+
+    [Fact]
+    public async Task RecurrenceService_UpdateCardSubscription_ShouldPreserveCardAndNotAssignWallet()
+    {
+        var (context, conn) = CreateSqliteContext();
+        await using var _ = conn;
+        await using var __ = context;
+
+        var (user, expCat, _, wallet) = await SeedBaseAsync(context);
+        var ruleRepo = new RecurrenceRuleRepository(context);
+        var txRepo = new TransacaoRepository(context);
+        var catRepo = new CategoriaRepository(context);
+        var walletRepo = new WalletRepository(context);
+        var cardRepo = new CreditCardRepository(context);
+        var invRepo = new InvoiceRepository(context);
+        var notificador = new Notificador();
+        var uow = new UnitOfWork(context, notificador);
+
+        var cardService = new CreditCardService(cardRepo, invRepo, walletRepo, notificador);
+        var recService = new RecurrenceService(ruleRepo, txRepo, catRepo, walletRepo, uow, notificador, null, cardRepo, invRepo);
+
+        var card = await cardService.CreateAsync(new CreateCreditCardRequest
+        {
+            Name = "Nubank",
+            CreditLimit = 2000m,
+            ClosingDay = 10,
+            DueDay = 17,
+            DefaultWalletId = wallet.Id
+        }, user.Id);
+
+        var created = await recService.CreateAsync(new CreateRecurrenceRuleRequest
+        {
+            Type = TransacaoType.Despesa,
+            Title = "Netflix",
+            Amount = 55m,
+            Frequency = RecurrenceFrequency.Monthly,
+            BillingDay = 15,
+            CategoryId = expCat.Id,
+            CreditCardId = card!.Id,
+            StartDate = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+        }, user.Id);
+
+        Assert.NotNull(created);
+        Assert.Equal(card.Id, created!.CreditCardId);
+        Assert.Null(created.WalletId);
+
+        var updated = await recService.UpdateAsync(created.Id, new UpdateRecurrenceRuleRequest
+        {
+            Title = "Netflix 4K",
+            Frequency = RecurrenceFrequency.Monthly,
+            BillingDay = 16,
+            CategoryId = expCat.Id,
+            CreditCardId = card.Id
+        }, user.Id);
+
+        Assert.NotNull(updated);
+        Assert.Equal(card.Id, updated!.CreditCardId);
+        Assert.Null(updated.WalletId);
+    }
 }

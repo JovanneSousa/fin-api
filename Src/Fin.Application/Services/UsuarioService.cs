@@ -40,6 +40,12 @@ namespace Fin.Application.Services
                 return RetornaErroProcessamento<bool>("Erro ao salvar usuario!");
             }
 
+            if (_walletRepository is not null)
+            {
+                await ExecuteAsync(
+                    async () => await _walletRepository.EnsureDefaultWalletAsync(usuario.Id));
+            }
+
             _logger.LogInformation("Usuário criado {UsuarioId}", usuario.Id);
 
             return true;

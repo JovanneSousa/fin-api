@@ -71,7 +71,9 @@ public class WalletService : BaseService, IWalletService
                 RealBalance = summary?.RealBalance ?? wallet.InitialBalance,
                 ProjectedBalance = summary?.ProjectedBalance ?? wallet.InitialBalance,
                 IsDefault = wallet.IsDefault,
-                IsActive = wallet.IsActive
+                IsActive = wallet.IsActive,
+                CorId = wallet.CorId,
+                IconId = wallet.IconId
             });
         }
 

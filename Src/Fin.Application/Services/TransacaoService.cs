@@ -5,6 +5,7 @@ using Fin.Application.Interfaces;
 using Fin.Application.Interfaces.Repositories;
 using Fin.Application.Interfaces.Services;
 using Fin.Application.Notificacoes;
+using Fin.Application.Services.Shared;
 using Fin.Domain.Enums;
 using Fin.Domain.Models;
 using Fin.Domain.Validations;
@@ -16,14 +17,15 @@ namespace Fin.Application.Services
     public class TransactionService : BaseService, ITransacaoService
     {
         private readonly ITransacaoRepository _repository;
-        private readonly ICategoriaRepository _categoriaRepository;
         private readonly IUnitOfWork _unitOfWork;
         private readonly IMapper _mapper;
-        private readonly IWalletRepository? _walletRepository;
         private readonly ITagRepository? _tagRepository;
         private readonly ICreditCardRepository? _creditCardRepository;
         private readonly IInvoiceRepository? _invoiceRepository;
         private readonly IInstallmentPlanRepository? _installmentPlanRepository;
+        private readonly ICategoryValidator _categoryValidator;
+        private readonly IWalletResolver? _walletResolver;
+        private readonly IInvoiceAllocationService? _invoiceAllocation;
 
         public TransactionService(
             ITransacaoRepository repository,
@@ -36,18 +38,24 @@ namespace Fin.Application.Services
             ITagRepository? tagRepository = null,
             ICreditCardRepository? creditCardRepository = null,
             IInvoiceRepository? invoiceRepository = null,
-            IInstallmentPlanRepository? installmentPlanRepository = null)
+            IInstallmentPlanRepository? installmentPlanRepository = null,
+            ICategoryValidator? categoryValidator = null,
+            IWalletResolver? walletResolver = null,
+            IInvoiceAllocationService? invoiceAllocation = null)
             : base(notificador, logger)
         {
             _repository = repository;
-            _categoriaRepository = categoriaRepository;
             _unitOfWork = unitOfWork;
             _mapper = mapper;
-            _walletRepository = walletRepository;
             _tagRepository = tagRepository;
             _creditCardRepository = creditCardRepository;
             _invoiceRepository = invoiceRepository;
             _installmentPlanRepository = installmentPlanRepository;
+            _categoryValidator = categoryValidator ?? new CategoryValidator(categoriaRepository, notificador);
+            _walletResolver = walletResolver ?? (walletRepository is not null ? new WalletResolver(walletRepository, notificador) : null);
+            _invoiceAllocation = invoiceAllocation ?? (creditCardRepository is not null && invoiceRepository is not null
+                ? new InvoiceAllocationService(creditCardRepository, invoiceRepository, notificador)
+                : null);
         }
 
         #region Consultas
@@ -214,31 +222,20 @@ namespace Fin.Application.Services
                 if (transacao.Type != TransacaoType.Despesa)
                     return RetornaErroProcessamento<TransacaoDTO>("Cartão de crédito só pode ser utilizado em transações de despesa!");
 
-                if (_creditCardRepository is null || _invoiceRepository is null)
+                if (_invoiceAllocation is null)
                     return RetornaErroProcessamento<TransacaoDTO>("Módulo de cartões de crédito não configurado!");
 
-                creditCard = await ExecuteAsync(async () =>
-                    await _creditCardRepository.GetByIdAsync(transactionRequest.CreditCardId, userId, asNoTracking: true));
-
-                if (creditCard is null || !creditCard.IsActive)
-                    return RetornaErroProcessamento<TransacaoDTO>("Cartão de crédito inválido ou inativo!");
+                creditCard = await _invoiceAllocation.ValidateActiveCardAsync(transactionRequest.CreditCardId, userId);
+                if (creditCard is null)
+                    return null;
 
                 transacao.WalletId = null;
             }
-            else if (_walletRepository is not null)
+            else if (_walletResolver is not null)
             {
-                if (string.IsNullOrWhiteSpace(transacao.WalletId))
-                {
-                    await ExecuteAsync(async () => await _walletRepository.EnsureDefaultWalletAsync(userId));
-                    var defaultWallet = await ExecuteAsync(async () => await _walletRepository.GetDefaultByUserIdAsync(userId));
-                    transacao.WalletId = defaultWallet?.Id;
-                }
-                else
-                {
-                    var wallet = await ExecuteAsync(async () => await _walletRepository.GetByIdAsync(transacao.WalletId, userId));
-                    if (wallet is null || !wallet.IsActive)
-                        return RetornaErroProcessamento<TransacaoDTO>("Carteira inválida!");
-                }
+                transacao.WalletId = await _walletResolver.ResolveActiveWalletIdAsync(transacao.WalletId, userId);
+                if (transacao.WalletId is null && _notificador.TemNotificacao())
+                    return null;
             }
 
             List<string> validTagIds = new();
@@ -254,6 +251,7 @@ namespace Fin.Application.Services
             {
                 List<Transacao> filhas = new();
 
+                InstallmentPlan? installmentPlan = null;
                 if (recorrente)
                 {
                     ConfigurarRecorrenciaRenda(transacao);
@@ -261,7 +259,28 @@ namespace Fin.Application.Services
                 }
                 else if (parcelado)
                 {
-                    filhas = AplicarParcelamento(transacao, transacao.Titulo, transacao.Valor, transacao.Parcelas!.Value);
+                    var totalAmount = transacao.Valor;
+                    var originalDescription = Transacao.ExtrairTituloBaseParcela(transacao.Titulo);
+                    filhas = AplicarParcelamento(transacao, transacao.Titulo, totalAmount, transacao.Parcelas!.Value);
+
+                    if (_installmentPlanRepository is not null)
+                    {
+                        installmentPlan = new InstallmentPlan
+                        {
+                            UserId = userId,
+                            OriginalDescription = originalDescription,
+                            TotalAmount = totalAmount,
+                            TotalInstallments = transacao.Parcelas!.Value,
+                            StartDate = transacao.DataMovimentacao,
+                            CategoryId = transacao.CategoriaId,
+                            WalletId = transacao.WalletId,
+                            CreditCardId = creditCard?.Id,
+                            Status = InstallmentPlanStatus.Active,
+                            CreatedAt = agora,
+                            UpdatedAt = agora
+                        };
+                        transacao.InstallmentPlanId = installmentPlan.Id;
+                    }
                 }
 
                 foreach (var filha in filhas)
@@ -271,29 +290,23 @@ namespace Fin.Application.Services
                     filha.Origin = transacao.Origin;
                     filha.Competence = Transacao.FormatCompetence(filha.DataMovimentacao);
                     filha.Status = creditCard is not null ? TransactionStatus.Settled : TransactionStatus.Pending;
+                    filha.InstallmentPlanId = installmentPlan?.Id;
                     foreach (var tagId in validTagIds)
                         filha.TransactionTags.Add(new TransactionTag { TransactionId = filha.Id, TagId = tagId });
                 }
 
-                var affectedInvoices = new Dictionary<string, Invoice>();
-                if (creditCard is not null && _invoiceRepository is not null)
+                if (installmentPlan is not null && _installmentPlanRepository is not null)
                 {
-                    var firstCycle = BillingCycle.ResolveForPurchase(transacao.DataMovimentacao, creditCard.ClosingDay, creditCard.DueDay);
-                    var firstInvoice = await ExecuteAsync(async () => await _invoiceRepository.GetOrCreateForCycleAsync(creditCard, firstCycle));
-                    transacao.InvoiceId = firstInvoice.Id;
-                    transacao.Competence = firstCycle.Competence;
-                    transacao.Status = TransactionStatus.Settled;
-                    affectedInvoices[firstInvoice.Id] = firstInvoice;
+                    if (!await ExecuteAsync(async () => await _installmentPlanRepository.AddAsync(installmentPlan)))
+                        return RetornaErroProcessamento<TransacaoDTO>("Falha ao salvar plano de parcelamento!");
+                }
 
-                    var currentCycle = firstCycle;
-                    foreach (var filha in filhas)
-                    {
-                        currentCycle = currentCycle.NextCycle(creditCard.ClosingDay, creditCard.DueDay);
-                        var inv = await ExecuteAsync(async () => await _invoiceRepository.GetOrCreateForCycleAsync(creditCard, currentCycle));
-                        filha.InvoiceId = inv.Id;
-                        filha.Competence = currentCycle.Competence;
-                        affectedInvoices[inv.Id] = inv;
-                    }
+                IReadOnlyList<string> affectedInvoiceIds = Array.Empty<string>();
+                if (creditCard is not null && _invoiceAllocation is not null)
+                {
+                    var allToAllocate = new List<Transacao>(filhas.Count + 1) { transacao };
+                    allToAllocate.AddRange(filhas);
+                    affectedInvoiceIds = await _invoiceAllocation.AllocateSequentialAsync(creditCard, allToAllocate, transacao.DataMovimentacao);
                 }
 
                 if (!await ExecuteAsync(async () => await _repository.AddAsync(transacao)))
@@ -309,15 +322,8 @@ namespace Fin.Application.Services
                     return RetornaErroProcessamento<TransacaoDTO>("Houve um erro ao salvar as parcelas/recorrências!");
                 }
 
-                if (affectedInvoices.Count > 0 && _invoiceRepository is not null)
-                {
-                    foreach (var inv in affectedInvoices.Values)
-                    {
-                        var invItems = await ExecuteAsync(async () => await _invoiceRepository.GetTransactionsByInvoiceIdAsync(inv.Id));
-                        inv.RecalculateTotal(invItems);
-                        await ExecuteAsync(async () => await _invoiceRepository.UpdateAsync(inv));
-                    }
-                }
+                if (affectedInvoiceIds.Count > 0 && _invoiceAllocation is not null)
+                    await _invoiceAllocation.RecalculateInvoicesAsync(affectedInvoiceIds, userId);
 
                 _logger.LogInformation(
                     "Transação criada {TransacaoId} para o usuário {UserId} [Tipo: {Tipo}, Recorrente: {IsRecurring}, Parcelas: {Parcelas}, FilhasGeradas: {Quantidade}, CategoriaId: {CategoriaId}]",
@@ -392,7 +398,7 @@ namespace Fin.Application.Services
             if (original is null || original.UserId != userId)
                 return RetornaErroProcessamento<TransacaoDTO>("Transação original não encontrada!");
 
-            if (original.Type != TransacaoType.Despesa || original.Nature == TransactionNature.Refund)
+            if (original.Type != TransacaoType.Despesa || original.Nature != TransactionNature.Expense)
                 return RetornaErroProcessamento<TransacaoDTO>("Estornos só podem ser vinculados a transações de despesa!");
 
             if (original.Status == TransactionStatus.Cancelled)
@@ -405,33 +411,58 @@ namespace Fin.Application.Services
 
             var refundDateUtc = NormalizarDataUtc(request.RefundDate);
             var now = DateTime.UtcNow;
-            var refund = new Transacao
+
+            return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
-                UserId = userId,
-                Type = TransacaoType.Despesa,
-                Nature = TransactionNature.Refund,
-                Status = TransactionStatus.Settled,
-                Origin = request.Origin,
-                IdempotencyKey = cleanKey,
-                Titulo = string.IsNullOrWhiteSpace(request.Description)
-                    ? $"Estorno: {original.Titulo}"
-                    : request.Description.Trim(),
-                Valor = request.Amount,
-                CategoriaId = original.CategoriaId,
-                WalletId = original.WalletId,
-                RelatedTransactionId = original.Id,
-                DataMovimentacao = refundDateUtc,
-                Competence = Transacao.FormatCompetence(refundDateUtc),
-                IsRecurring = false,
-                CreatedAt = now,
-                UpdatedAt = now
-            };
+                Invoice? targetInvoice = null;
+                if (!string.IsNullOrWhiteSpace(original.InvoiceId))
+                {
+                    if (_invoiceAllocation is null)
+                        return RetornaErroProcessamento<TransacaoDTO>("Módulo de cartões de crédito não configurado para estorno!");
 
-            if (!await ExecuteAsync(async () => await _repository.AddAsync(refund)))
-                return RetornaErroProcessamento<TransacaoDTO>("Falha ao registrar estorno!");
+                    targetInvoice = await _invoiceAllocation.ResolveRefundTargetInvoiceAsync(original.InvoiceId, userId, refundDateUtc);
+                    if (targetInvoice is null)
+                        return null;
+                }
 
-            refund.Categoria = original.Categoria;
-            return _mapper.Map<TransacaoDTO>(refund);
+                var refund = new Transacao
+                {
+                    UserId = userId,
+                    Type = TransacaoType.Despesa,
+                    Nature = TransactionNature.Refund,
+                    Status = TransactionStatus.Settled,
+                    Origin = request.Origin,
+                    IdempotencyKey = cleanKey,
+                    Titulo = string.IsNullOrWhiteSpace(request.Description)
+                        ? $"Estorno: {original.Titulo}"
+                        : request.Description.Trim(),
+                    Valor = request.Amount,
+                    CategoriaId = original.CategoriaId,
+                    WalletId = targetInvoice is null ? original.WalletId : null,
+                    InvoiceId = targetInvoice?.Id,
+                    RelatedTransactionId = original.Id,
+                    DataMovimentacao = refundDateUtc,
+                    Competence = targetInvoice?.Competence ?? Transacao.FormatCompetence(refundDateUtc),
+                    IsRecurring = false,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+
+                if (!await ExecuteAsync(async () => await _repository.AddAsync(refund)))
+                    return RetornaErroProcessamento<TransacaoDTO>("Falha ao registrar estorno!");
+
+                if (targetInvoice is not null && _invoiceRepository is not null)
+                {
+                    var invItems = await ExecuteAsync(async () => await _invoiceRepository.GetTransactionsByInvoiceIdAsync(targetInvoice.Id));
+                    targetInvoice.RecalculateTotal(invItems);
+                    await ExecuteAsync(async () => await _invoiceRepository.UpdateAsync(targetInvoice));
+                }
+
+                var dto = _mapper.Map<TransacaoDTO>(refund);
+                if (original.Categoria is not null)
+                    dto.Categoria = _mapper.Map<CategoriaDTO>(original.Categoria);
+                return dto;
+            }));
         }
 
         #endregion
@@ -453,6 +484,9 @@ namespace Fin.Application.Services
                 return RetornaErroProcessamento<TransacaoDTO>("Você não tem permissão para atualizar essa transação!");
             }
 
+            if (existente.Nature == TransactionNature.InvoiceSettlement)
+                return RetornaErroProcessamento<TransacaoDTO>("Pagamentos de fatura não podem ser editados diretamente.");
+
             transacaoDTO.Id = existente.Id;
             transacaoDTO.UserId = existente.UserId;
             transacaoDTO.Type = existente.Type;
@@ -462,8 +496,33 @@ namespace Fin.Application.Services
                 : await AtualizarPrincipalAsync(existente, transacaoDTO, userId);
         }
 
+        private Task<bool> ValidarFaturasAbertasParaMutacaoAsync(IEnumerable<string?> invoiceIds, string userId)
+            => _invoiceAllocation is null
+                ? Task.FromResult(true)
+                : _invoiceAllocation.EnsureInvoicesOpenAsync(invoiceIds, userId);
+
+        private Task RecalcularFaturasAsync(IEnumerable<string?> invoiceIds, string userId)
+            => _invoiceAllocation is null
+                ? Task.CompletedTask
+                : _invoiceAllocation.RecalculateInvoicesAsync(invoiceIds, userId);
+
+        private async Task<List<string>?> ResolverTagsParaAtualizacaoAsync(List<string>? requestedTagIds, string userId)
+        {
+            if (requestedTagIds is null || _tagRepository is null)
+                return null;
+
+            if (requestedTagIds.Count == 0)
+                return new List<string>();
+
+            var foundTags = await ExecuteAsync(async () => await _tagRepository.GetByIdsAsync(userId, requestedTagIds));
+            return foundTags?.Select(t => t.Id).ToList() ?? new List<string>();
+        }
+
         private async Task<TransacaoDTO> AtualizarFilhaAsync(Transacao existente, TransacaoDTO dto, string userId)
         {
+            if (!await ValidarFaturasAbertasParaMutacaoAsync(new[] { existente.InvoiceId }, userId))
+                return null;
+
             if (existente.Type == TransacaoType.Despesa)
             {
                 if (dto.IsRecurring || (dto.Parcelas.HasValue && dto.Parcelas != existente.Parcelas))
@@ -496,12 +555,20 @@ namespace Fin.Application.Services
             if (categoria is null)
                 return null;
 
+            var resolvedTagIds = await ResolverTagsParaAtualizacaoAsync(dto.TagIds, userId);
+
             return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
                 existente.Titulo = candidato.Titulo;
                 existente.Valor = candidato.Valor;
                 existente.CategoriaId = candidato.CategoriaId;
                 existente.DataMovimentacao = candidato.DataMovimentacao;
+                if (string.IsNullOrWhiteSpace(existente.InvoiceId))
+                {
+                    existente.Competence = Transacao.FormatCompetence(candidato.DataMovimentacao);
+                    if (dto.Status == TransactionStatus.Pending || dto.Status == TransactionStatus.Settled)
+                        existente.Status = dto.Status;
+                }
                 existente.UpdatedAt = DateTime.UtcNow;
 
                 if (!await ExecuteAsync(async () => await _repository.UpdateAsync(existente)))
@@ -509,6 +576,11 @@ namespace Fin.Application.Services
                     _logger.LogError("Falha ao atualizar transação filha {TransacaoId} para o usuário {UserId}", existente.Id, userId);
                     return RetornaErroProcessamento<TransacaoDTO>("Falha ao atualizar transação!");
                 }
+
+                if (resolvedTagIds is not null)
+                    await ExecuteAsync(async () => await _repository.ReplaceTagsAsync(existente.Id, resolvedTagIds));
+
+                await RecalcularFaturasAsync(new[] { existente.InvoiceId }, userId);
 
                 _logger.LogInformation("Transação filha atualizada {TransacaoId} [ParentTransactionId: {ParentTransactionId}, UserId: {UserId}, Tipo: {Tipo}]", existente.Id, existente.ParentTransactionId, userId, existente.Type);
 
@@ -528,6 +600,28 @@ namespace Fin.Application.Services
             {
                 filhasAtuais = await ExecuteAsync(async () => await _repository.GetByParentTransactionId(existente.Id))
                                ?? new List<Transacao>();
+            }
+
+            var existingInvoiceIds = filhasAtuais
+                .Select(f => f.InvoiceId)
+                .Append(existente.InvoiceId)
+                .ToList();
+
+            if (!await ValidarFaturasAbertasParaMutacaoAsync(existingInvoiceIds, userId))
+                return null;
+
+            CreditCard? creditCard = null;
+            if (!string.IsNullOrWhiteSpace(existente.InvoiceId) && _creditCardRepository is not null)
+            {
+                var cardId = existente.Invoice?.CreditCardId;
+                if (string.IsNullOrWhiteSpace(cardId) && _invoiceRepository is not null)
+                {
+                    var inv = await ExecuteAsync(async () => await _invoiceRepository.GetByIdAsync(existente.InvoiceId, userId, includeDetails: false));
+                    cardId = inv?.CreditCardId;
+                }
+
+                if (!string.IsNullOrWhiteSpace(cardId))
+                    creditCard = await ExecuteAsync(async () => await _creditCardRepository.GetByIdAsync(cardId, userId, asNoTracking: true));
             }
 
             // Se o valor não mudou, o frontend reenviou o valor da 1ª parcela: reconstrói o total exato.
@@ -551,6 +645,8 @@ namespace Fin.Application.Services
             if (categoria is null)
                 return null;
 
+            var resolvedTagIds = await ResolverTagsParaAtualizacaoAsync(dto.TagIds, userId);
+
             return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
                 var tituloBase = (eraParcelada || ficaParcelada)
@@ -568,6 +664,13 @@ namespace Fin.Application.Services
                 existente.RecorrenciaType = null;
                 existente.RecorrenciaEndDate = null;
 
+                if (creditCard is null)
+                {
+                    existente.Competence = Transacao.FormatCompetence(candidato.DataMovimentacao);
+                    if (dto.Status == TransactionStatus.Pending || dto.Status == TransactionStatus.Settled)
+                        existente.Status = dto.Status;
+                }
+
                 List<Transacao> novasFilhas = new();
 
                 if (ficaRecorrente)
@@ -578,6 +681,25 @@ namespace Fin.Application.Services
                 else if (ficaParcelada)
                 {
                     novasFilhas = AplicarParcelamento(existente, tituloBase, valorAlvo, candidato.Parcelas!.Value);
+                }
+
+                foreach (var filha in novasFilhas)
+                {
+                    filha.WalletId = existente.WalletId;
+                    filha.Nature = existente.Nature;
+                    filha.Origin = existente.Origin;
+                    filha.Competence = Transacao.FormatCompetence(filha.DataMovimentacao);
+                    filha.Status = creditCard is not null ? TransactionStatus.Settled : TransactionStatus.Pending;
+                    filha.InstallmentPlanId = existente.InstallmentPlanId;
+                }
+
+                var affectedInvoiceIds = new HashSet<string?>(existingInvoiceIds);
+                if (creditCard is not null && _invoiceAllocation is not null)
+                {
+                    var allToAllocate = new List<Transacao>(novasFilhas.Count + 1) { existente };
+                    allToAllocate.AddRange(novasFilhas);
+                    foreach (var invId in await _invoiceAllocation.AllocateSequentialAsync(creditCard, allToAllocate, existente.DataMovimentacao))
+                        affectedInvoiceIds.Add(invId);
                 }
 
                 if (!await ExecuteAsync(async () => await _repository.UpdateAsync(existente)))
@@ -599,6 +721,11 @@ namespace Fin.Application.Services
                     _logger.LogError("Falha ao persistir {Quantidade} novas transações filhas da transação {ParentTransactionId}", novasFilhas.Count, existente.Id);
                     return RetornaErroProcessamento<TransacaoDTO>("Houve um erro ao salvar as parcelas/recorrências!");
                 }
+
+                if (resolvedTagIds is not null)
+                    await ExecuteAsync(async () => await _repository.ReplaceTagsAsync(existente.Id, resolvedTagIds));
+
+                await RecalcularFaturasAsync(affectedInvoiceIds, userId);
 
                 _logger.LogInformation(
                     "Transação atualizada {TransacaoId} para o usuário {UserId} [Tipo: {Tipo}, Recorrente: {IsRecurring}, Parcelas: {Parcelas}, FilhasRemovidas: {FilhasRemovidas}, FilhasGeradas: {FilhasGeradas}]",
@@ -635,6 +762,9 @@ namespace Fin.Application.Services
                 return RetornaErroProcessamento<bool>("Você não tem permissão para excluir essa transação!");
             }
 
+            if (existing.Nature == TransactionNature.InvoiceSettlement)
+                return RetornaErroProcessamento<bool>("Pagamentos de fatura não podem ser excluídos diretamente.");
+
             if (existing.ParentTransactionId is not null && existing.Type == TransacaoType.Despesa)
             {
                 _logger.LogWarning("Tentativa inválida de excluir parcela filha {TransacaoId} individualmente pelo usuário {UserId}", existing.Id, usuarioId);
@@ -642,31 +772,51 @@ namespace Fin.Application.Services
                     "Não é permitido excluir uma parcela individualmente. Exclua ou edite o parcelamento pela primeira parcela.");
             }
 
+            List<Transacao> filhas = new();
+            if (existing.ParentTransactionId is null)
+            {
+                filhas = await ExecuteAsync(
+                    async () => await _repository.GetByParentTransactionId(existing.Id))
+                    ?? new List<Transacao>();
+            }
+
+            var affectedInvoiceIds = filhas
+                .Select(f => f.InvoiceId)
+                .Append(existing.InvoiceId)
+                .ToList();
+
+            if (!await ValidarFaturasAbertasParaMutacaoAsync(affectedInvoiceIds, usuarioId))
+                return false;
+
             return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
                 var filhasRemovidas = 0;
 
-                if (existing.ParentTransactionId is null)
+                if (filhas.Count > 0)
                 {
-                    var filhas = await ExecuteAsync(
-                        async () => await _repository.GetByParentTransactionId(existing.Id));
-
-                    if (filhas is { Count: > 0 })
+                    if (!await ExecuteAsync(async () => await _repository.RemoveRangeAsync(filhas)))
                     {
-                        if (!await ExecuteAsync(async () => await _repository.RemoveRangeAsync(filhas)))
-                        {
-                            _logger.LogError("Falha ao excluir {Quantidade} transações filhas da transação {ParentTransactionId}", filhas.Count, existing.Id);
-                            return RetornaErroProcessamento<bool>("Houve uma falha ao excluir as recorrências!");
-                        }
-
-                        filhasRemovidas = filhas.Count;
+                        _logger.LogError("Falha ao excluir {Quantidade} transações filhas da transação {ParentTransactionId}", filhas.Count, existing.Id);
+                        return RetornaErroProcessamento<bool>("Houve uma falha ao excluir as recorrências!");
                     }
+
+                    filhasRemovidas = filhas.Count;
                 }
 
                 if (!await ExecuteAsync(async () => await _repository.DeleteAsync(existing)))
                 {
                     _logger.LogError("Falha ao excluir transação {TransacaoId} para o usuário {UserId}", existing.Id, usuarioId);
                     return RetornaErroProcessamento<bool>("Houve um problema ao excluir a transação!");
+                }
+
+                await RecalcularFaturasAsync(affectedInvoiceIds, usuarioId);
+
+                if (!string.IsNullOrWhiteSpace(existing.InstallmentPlanId) && _installmentPlanRepository is not null)
+                {
+                    var plan = await ExecuteAsync(async () =>
+                        await _installmentPlanRepository.GetByIdAsync(existing.InstallmentPlanId, usuarioId, includeTransactions: true));
+                    if (plan is not null && plan.Transactions.Count == 0)
+                        await ExecuteAsync(async () => await _installmentPlanRepository.DeleteAsync(plan));
                 }
 
                 _logger.LogInformation(
@@ -704,47 +854,7 @@ namespace Fin.Application.Services
                 return null;
             }
 
-            var categoria = await ExecuteAsync(
-                async () => await _categoriaRepository.GetByIdAsync(candidato.CategoriaId, userId));
-
-            if (categoria is null)
-            {
-                if (!_notificador.TemNotificacao())
-                {
-                    _logger.LogWarning("Categoria {CategoriaId} não encontrada ao validar transação do usuário {UserId}", candidato.CategoriaId, userId);
-                    RetornaErroProcessamento<Categoria>("Categoria não encontrada!");
-                }
-                return null;
-            }
-
-            if (!categoria.IsDefault && categoria.UserId != userId)
-            {
-                _logger.LogWarning("Acesso negado à categoria {CategoriaId} ao validar transação do usuário {UserId}", categoria.Id, userId);
-                RetornaErroProcessamento<Categoria>("Você não tem permissão para utilizar esta categoria.");
-                return null;
-            }
-
-            if (categoria.Type != candidato.Type)
-            {
-                _logger.LogWarning("Tipo da categoria {CategoriaId} incompatível com transação [TipoTransacao: {Tipo}] para o usuário {UserId}", categoria.Id, candidato.Type, userId);
-                RetornaErroProcessamento<Categoria>("O tipo da categoria não é compatível com o tipo da transação.");
-                return null;
-            }
-
-            if (categoriaAtualId != candidato.CategoriaId)
-            {
-                var oculta = await ExecuteAsync(
-                    async () => await _categoriaRepository.IsCategoryHiddenAsync(userId, categoria.Id));
-
-                if (oculta)
-                {
-                    _logger.LogWarning("Tentativa de usar categoria oculta {CategoriaId} em transação pelo usuário {UserId}", categoria.Id, userId);
-                    RetornaErroProcessamento<Categoria>("A categoria selecionada está oculta. Escolha uma categoria ativa.");
-                    return null;
-                }
-            }
-
-            return categoria;
+            return await _categoryValidator.ValidateAsync(candidato.CategoriaId, userId, candidato.Type, categoriaAtualId);
         }
 
         private static void ConfigurarRecorrenciaRenda(Transacao origem)

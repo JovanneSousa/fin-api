@@ -13,4 +13,6 @@ public class WalletResponse
     public decimal ProjectedBalance { get; set; }
     public bool IsDefault { get; set; }
     public bool IsActive { get; set; }
+    public string? CorId { get; set; }
+    public string? IconId { get; set; }
 }

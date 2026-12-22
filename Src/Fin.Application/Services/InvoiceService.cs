@@ -3,6 +3,7 @@ using Fin.Application.Interfaces;
 using Fin.Application.Interfaces.Repositories;
 using Fin.Application.Interfaces.Services;
 using Fin.Application.Notificacoes;
+using Fin.Application.Services.Shared;
 using Fin.Domain.Enums;
 using Fin.Domain.Models;
 using Fin.Domain.ValueObjects;
@@ -18,6 +19,8 @@ public class InvoiceService : BaseService, IInvoiceService
     private readonly ITransacaoRepository _transacaoRepository;
     private readonly ICategoriaRepository _categoriaRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ICategoryValidator _categoryValidator;
+    private readonly IInvoiceAllocationService _invoiceAllocation;
 
     public InvoiceService(
         IInvoiceRepository invoiceRepository,
@@ -27,7 +30,9 @@ public class InvoiceService : BaseService, IInvoiceService
         ICategoriaRepository categoriaRepository,
         IUnitOfWork unitOfWork,
         INotificador notificador,
-        ILogger<InvoiceService>? logger = null)
+        ILogger<InvoiceService>? logger = null,
+        ICategoryValidator? categoryValidator = null,
+        IInvoiceAllocationService? invoiceAllocation = null)
         : base(notificador, logger)
     {
         _invoiceRepository = invoiceRepository;
@@ -36,6 +41,8 @@ public class InvoiceService : BaseService, IInvoiceService
         _transacaoRepository = transacaoRepository;
         _categoriaRepository = categoriaRepository;
         _unitOfWork = unitOfWork;
+        _categoryValidator = categoryValidator ?? new CategoryValidator(categoriaRepository, notificador);
+        _invoiceAllocation = invoiceAllocation ?? new InvoiceAllocationService(cardRepository, invoiceRepository, notificador);
     }
 
     public async Task<InvoiceResponse?> GetByIdAsync(string id, string userId, CancellationToken ct = default)
@@ -62,6 +69,10 @@ public class InvoiceService : BaseService, IInvoiceService
                 return RetornaErroProcessamento<InvoiceResponse>("Competência inválida (use YYYY-MM)!");
 
             var cycle = BillingCycle.ForMonth(year, month, card.ClosingDay, card.DueDay);
+            var virtualStatus = DateTime.UtcNow.Date > cycle.ClosingDate.Date
+                ? InvoiceStatus.Closed
+                : InvoiceStatus.Open;
+
             return new InvoiceResponse
             {
                 Id = string.Empty,
@@ -70,7 +81,7 @@ public class InvoiceService : BaseService, IInvoiceService
                 Competence = cycle.Competence,
                 ClosingDate = cycle.ClosingDate,
                 DueDate = cycle.DueDate,
-                Status = InvoiceStatus.Open,
+                Status = virtualStatus,
                 TotalAmount = 0m,
                 CarriedOverAmount = 0m,
                 NetDueAmount = 0m,
@@ -204,9 +215,12 @@ public class InvoiceService : BaseService, IInvoiceService
         if (invoice is null)
             return RetornaErroProcessamento<InvoiceResponse>("Fatura não encontrada!");
 
-        var categoria = await ExecuteAsync(async () => await _categoriaRepository.GetByIdAsync(request.CategoryId, userId, asNoTracking: true));
-        if (categoria is null || (!categoria.IsDefault && categoria.UserId != userId))
-            return RetornaErroProcessamento<InvoiceResponse>("Categoria inválida!");
+        if (invoice.Status == InvoiceStatus.Paid)
+            return RetornaErroProcessamento<InvoiceResponse>("Não é possível lançar estorno em uma fatura já paga. Lance o estorno na fatura aberta atual.");
+
+        var categoria = await _categoryValidator.ValidateAsync(request.CategoryId, userId, TransacaoType.Despesa, ct: ct);
+        if (categoria is null)
+            return null;
 
         var refundDate = request.RefundDate.HasValue
             ? DateTime.SpecifyKind(request.RefundDate.Value, DateTimeKind.Utc)
@@ -263,10 +277,46 @@ public class InvoiceService : BaseService, IInvoiceService
         var affectedInvoiceIds = new HashSet<string>();
         foreach (var tx in transactions)
         {
+            if (tx.Nature != TransactionNature.Expense || tx.Status == TransactionStatus.Cancelled)
+                return RetornaErroProcessamento<InvoiceResponse>("Apenas parcelas de despesa ativas podem ser antecipadas!");
+
             if (string.IsNullOrWhiteSpace(tx.InvoiceId) || tx.InvoiceId == targetInvoice.Id)
                 return RetornaErroProcessamento<InvoiceResponse>("Selecione apenas parcelas pertencentes a faturas futuras diferentes da fatura aberta!");
 
             affectedInvoiceIds.Add(tx.InvoiceId);
+        }
+
+        foreach (var sourceId in affectedInvoiceIds)
+        {
+            var sourceInvoice = await ExecuteAsync(async () =>
+                await _invoiceRepository.GetByIdAsync(sourceId, userId, includeDetails: false, ct));
+
+            if (sourceInvoice is null || sourceInvoice.CreditCardId != targetInvoice.CreditCardId)
+                return RetornaErroProcessamento<InvoiceResponse>("Todas as parcelas antecipadas devem pertencer ao mesmo cartão de crédito!");
+
+            if (sourceInvoice.Status != InvoiceStatus.Open)
+                return RetornaErroProcessamento<InvoiceResponse>("Não é permitido antecipar parcelas de faturas já fechadas ou pagas!");
+
+            if (string.CompareOrdinal(sourceInvoice.Competence, targetInvoice.Competence) <= 0)
+                return RetornaErroProcessamento<InvoiceResponse>("Selecione apenas parcelas de faturas futuras em relação à fatura de destino!");
+        }
+
+        var totalAnticipated = transactions.Sum(t => t.Valor);
+        if (request.DiscountAmount < 0m || request.DiscountAmount > totalAnticipated)
+            return RetornaErroProcessamento<InvoiceResponse>("O desconto de antecipação não pode exceder o valor total das parcelas antecipadas!");
+
+        string? validatedDiscountCategoryId = null;
+        if (request.DiscountAmount > 0m)
+        {
+            validatedDiscountCategoryId = !string.IsNullOrWhiteSpace(request.DiscountCategoryId)
+                ? request.DiscountCategoryId
+                : transactions[0].CategoriaId;
+
+            var discountCat = await ExecuteAsync(async () =>
+                await _categoriaRepository.GetByIdAsync(validatedDiscountCategoryId, userId, asNoTracking: true));
+
+            if (discountCat is null || (!discountCat.IsDefault && discountCat.UserId != userId) || discountCat.Type != TransacaoType.Despesa)
+                return RetornaErroProcessamento<InvoiceResponse>("Categoria de desconto inválida!");
         }
 
         return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>
@@ -279,12 +329,8 @@ public class InvoiceService : BaseService, IInvoiceService
                 await ExecuteAsync(async () => await _transacaoRepository.UpdateAsync(tx));
             }
 
-            if (request.DiscountAmount > 0m)
+            if (request.DiscountAmount > 0m && validatedDiscountCategoryId is not null)
             {
-                var discountCategoryId = !string.IsNullOrWhiteSpace(request.DiscountCategoryId)
-                    ? request.DiscountCategoryId
-                    : transactions[0].CategoriaId;
-
                 var discountTx = new Transacao
                 {
                     UserId = userId,
@@ -294,7 +340,7 @@ public class InvoiceService : BaseService, IInvoiceService
                     Origin = EntryOrigin.ManualWeb,
                     Titulo = "Desconto antecipação",
                     Valor = request.DiscountAmount,
-                    CategoriaId = discountCategoryId,
+                    CategoriaId = validatedDiscountCategoryId,
                     InvoiceId = targetInvoice.Id,
                     DataMovimentacao = DateTime.UtcNow,
                     Competence = targetInvoice.Competence,
@@ -306,22 +352,7 @@ public class InvoiceService : BaseService, IInvoiceService
                 await ExecuteAsync(async () => await _transacaoRepository.AddAsync(discountTx));
             }
 
-            // Recalculate source invoices
-            foreach (var sourceId in affectedInvoiceIds)
-            {
-                var sourceInvoice = await ExecuteAsync(async () => await _invoiceRepository.GetByIdAsync(sourceId, userId, includeDetails: false, ct));
-                if (sourceInvoice is not null)
-                {
-                    var sourceItems = await ExecuteAsync(async () => await _invoiceRepository.GetTransactionsByInvoiceIdAsync(sourceId, ct));
-                    sourceInvoice.RecalculateTotal(sourceItems);
-                    await ExecuteAsync(async () => await _invoiceRepository.UpdateAsync(sourceInvoice, ct));
-                }
-            }
-
-            // Recalculate target open invoice
-            var targetItems = await ExecuteAsync(async () => await _invoiceRepository.GetTransactionsByInvoiceIdAsync(targetInvoice.Id, ct));
-            targetInvoice.RecalculateTotal(targetItems);
-            await ExecuteAsync(async () => await _invoiceRepository.UpdateAsync(targetInvoice, ct));
+            await _invoiceAllocation.RecalculateInvoicesAsync(affectedInvoiceIds.Append(targetInvoice.Id), userId, ct);
 
             var reloaded = await ExecuteAsync(async () => await _invoiceRepository.GetByIdAsync(targetInvoice.Id, userId, includeDetails: true, ct));
             return ToResponse(reloaded ?? targetInvoice);
@@ -360,6 +391,15 @@ public class InvoiceService : BaseService, IInvoiceService
             .OrderByDescending(c => c.Amount)
             .ToList();
 
+        var effectiveStatus = invoice.Status;
+        var today = DateTime.UtcNow.Date;
+        if (effectiveStatus == InvoiceStatus.Open && today > invoice.ClosingDate.Date)
+            effectiveStatus = InvoiceStatus.Closed;
+        if (effectiveStatus == InvoiceStatus.Closed
+            && today > invoice.DueDate.Date
+            && invoice.RemainingBalance > 0m)
+            effectiveStatus = InvoiceStatus.Overdue;
+
         return new InvoiceResponse
         {
             Id = invoice.Id,
@@ -368,7 +408,7 @@ public class InvoiceService : BaseService, IInvoiceService
             Competence = invoice.Competence,
             ClosingDate = invoice.ClosingDate,
             DueDate = invoice.DueDate,
-            Status = invoice.Status,
+            Status = effectiveStatus,
             TotalAmount = invoice.TotalAmount,
             CarriedOverAmount = invoice.CarriedOverAmount,
             NetDueAmount = invoice.NetDueAmount,

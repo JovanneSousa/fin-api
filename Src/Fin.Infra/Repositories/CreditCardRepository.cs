@@ -27,6 +27,7 @@ public class CreditCardRepository : BaseRepository, ICreditCardRepository
             await _context.CreditCards
                 .AsNoTracking()
                 .Include(c => c.Cor)
+                .Include(c => c.DefaultWallet)
                 .Where(c => c.UserId == userId && c.IsActive &&
                             (c.NormalizedName.Contains(normalizedQuery) ||
                              (c.NormalizedNickname != null && c.NormalizedNickname.Contains(normalizedQuery))))
