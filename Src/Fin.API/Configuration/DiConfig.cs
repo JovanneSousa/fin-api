@@ -2,6 +2,7 @@
 using Fin.Infra.Notificacoes;
 using Fin.Infra.Repositories;
 using Fin.Application.Services;
+using Fin.Application.Services.Shared;
 using Fin.Application.Interfaces;
 using Fin.Application.Interfaces.Repositories;
 using Fin.Application.Interfaces.Services;
@@ -17,6 +18,9 @@ namespace Fin.Api.Configuration
         {
             services.AddMemoryCache();
             services.AddScoped<IUnitOfWork, UnitOfWork>();
+            services.AddScoped<ICategoryValidator, CategoryValidator>();
+            services.AddScoped<IWalletResolver, WalletResolver>();
+            services.AddScoped<IInvoiceAllocationService, InvoiceAllocationService>();
             services.AddScoped<ITransacaoRepository, TransacaoRepository>();
             services.AddScoped<ITransacaoService, TransactionService>();
             services.AddScoped<ICategoriaRepository, CategoriaRepository>();
