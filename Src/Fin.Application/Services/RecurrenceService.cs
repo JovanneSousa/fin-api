@@ -394,8 +394,8 @@ public class RecurrenceService : BaseService, IRecurrenceService
                 if (card is null || !card.IsActive)
                 {
                     _logger?.LogWarning(
-                        "Recorrência {RecurrenceRuleId} ignorada na competência {Competence}: cartão {CreditCardId} inativo ou inexistente",
-                        rule.Id, competence, rule.CreditCardId);
+                        "Recorrência {RecurrenceRuleId} ignorada na competência {Competence}: cartão inativo ou inexistente",
+                        rule.Id, competence);
                     continue;
                 }
 
