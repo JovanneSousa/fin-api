@@ -2,6 +2,7 @@ using Fin.Application.DTOs;
 using Fin.Application.Interfaces.Repositories;
 using Fin.Application.Interfaces.Services;
 using Fin.Application.Notificacoes;
+using Fin.Application.Services.Shared;
 using Fin.Domain.Models;
 using Fin.Domain.Services;
 using Fin.Domain.Validations;
@@ -14,19 +15,20 @@ public class CreditCardService : BaseService, ICreditCardService
 {
     private readonly ICreditCardRepository _cardRepository;
     private readonly IInvoiceRepository _invoiceRepository;
-    private readonly IWalletRepository _walletRepository;
+    private readonly IWalletResolver _walletResolver;
 
     public CreditCardService(
         ICreditCardRepository cardRepository,
         IInvoiceRepository invoiceRepository,
         IWalletRepository walletRepository,
         INotificador notificador,
-        ILogger<CreditCardService>? logger = null)
+        ILogger<CreditCardService>? logger = null,
+        IWalletResolver? walletResolver = null)
         : base(notificador, logger)
     {
         _cardRepository = cardRepository;
         _invoiceRepository = invoiceRepository;
-        _walletRepository = walletRepository;
+        _walletResolver = walletResolver ?? new WalletResolver(walletRepository, notificador);
     }
 
     public async Task<IReadOnlyList<CreditCardResponse>> ListAsync(string userId, CancellationToken ct = default)
@@ -150,37 +152,27 @@ public class CreditCardService : BaseService, ICreditCardService
         if (invoices is null)
             return Array.Empty<InvoiceTimelineItemResponse>();
 
-        return invoices.Select(i => new InvoiceTimelineItemResponse
+        var now = DateTime.UtcNow;
+        return invoices.Select(i =>
         {
-            Id = i.Id,
-            Competence = i.Competence,
-            ClosingDate = i.ClosingDate,
-            DueDate = i.DueDate,
-            Status = i.Status,
-            TotalAmount = i.TotalAmount,
-            CarriedOverAmount = i.CarriedOverAmount,
-            PaidAmount = i.PaidAmount,
-            RemainingBalance = i.RemainingBalance
+            i.SyncLifecycleStatus(now);
+            return new InvoiceTimelineItemResponse
+            {
+                Id = i.Id,
+                Competence = i.Competence,
+                ClosingDate = i.ClosingDate,
+                DueDate = i.DueDate,
+                Status = i.Status,
+                TotalAmount = i.TotalAmount,
+                CarriedOverAmount = i.CarriedOverAmount,
+                PaidAmount = i.PaidAmount,
+                RemainingBalance = i.RemainingBalance
+            };
         }).ToList();
     }
 
-    private async Task<string?> ResolveDefaultWalletIdAsync(string? requestedWalletId, string userId, CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(requestedWalletId))
-        {
-            await ExecuteAsync(async () => await _walletRepository.EnsureDefaultWalletAsync(userId, ct));
-            var defaultWallet = await ExecuteAsync(async () => await _walletRepository.GetDefaultByUserIdAsync(userId, asNoTracking: true, ct));
-            if (defaultWallet is null)
-                return RetornaErroProcessamento<string>("Carteira padrão não encontrada!");
-            return defaultWallet.Id;
-        }
-
-        var wallet = await ExecuteAsync(async () => await _walletRepository.GetByIdAsync(requestedWalletId, userId, asNoTracking: true, ct));
-        if (wallet is null || !wallet.IsActive)
-            return RetornaErroProcessamento<string>("Carteira padrão inválida!");
-
-        return wallet.Id;
-    }
+    private Task<string?> ResolveDefaultWalletIdAsync(string? requestedWalletId, string userId, CancellationToken ct)
+        => _walletResolver.ResolveActiveWalletIdAsync(requestedWalletId, userId, requireResult: true, ct);
 
     private async Task<IReadOnlyList<CreditCardResponse>> MapCardsWithSummaryAsync(
         IReadOnlyList<CreditCard> cards, string userId, CancellationToken ct)

@@ -27,6 +27,7 @@ public class RecurrenceRuleResponse
     public string? CategoryName { get; set; }
     public string? WalletId { get; set; }
     public string? CreditCardId { get; set; }
+    public string? CreditCardName { get; set; }
     public RecurrenceStatus Status { get; set; }
     public DateTime StartDate { get; set; }
     public DateTime? EndDate { get; set; }
@@ -44,6 +45,7 @@ public class RecurrenceProjectionItemResponse
     public string Competence { get; set; } = string.Empty;
     public string CategoryId { get; set; } = string.Empty;
     public string? WalletId { get; set; }
+    public string? CreditCardId { get; set; }
 }
 
 public record CreateRecurrenceRuleRequest

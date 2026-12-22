@@ -13,7 +13,9 @@ public class SubscriptionItemSummaryResponse
     public string CategoryId { get; set; } = string.Empty;
     public string? CategoryName { get; set; }
     public string? CreditCardId { get; set; }
+    public string? CreditCardName { get; set; }
     public string? WalletId { get; set; }
+    public string? WalletName { get; set; }
     public DateTime? NextDueDate { get; set; }
 }
 

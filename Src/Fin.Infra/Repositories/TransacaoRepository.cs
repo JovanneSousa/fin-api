@@ -35,7 +35,7 @@ namespace Fin.Infra.Repositories
                 var txQuery = _context.Transactions
                     .AsNoTracking()
                     .Where(t => t.UserId == userId
-                                && t.DataMovimentacao <= date
+                                && t.DataMovimentacao < date
                                 && t.InvoiceId == null
                                 && t.Status != TransactionStatus.Cancelled
                                 && t.Nature != TransactionNature.Transfer);
@@ -119,6 +119,9 @@ namespace Fin.Infra.Repositories
                         .ThenInclude(c => c.CorPadrao)
                     .Include(t => t.TransactionTags)
                         .ThenInclude(tt => tt.Tag)
+                            .ThenInclude(tag => tag.Cor)
+                    .Include(t => t.Invoice)
+                        .ThenInclude(i => i.CreditCard)
                     .FirstOrDefaultAsync(t => t.UserId == userId && t.IdempotencyKey == idempotencyKey));
 
         public async Task<decimal> GetRefundedAmountAsync(string relatedTransactionId)

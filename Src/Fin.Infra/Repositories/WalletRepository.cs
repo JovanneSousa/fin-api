@@ -59,9 +59,23 @@ public class WalletRepository : BaseRepository, IWalletRepository
             if (exists)
                 return true;
 
-            _context.Wallets.Add(Wallet.CreateDefault(userId));
-            await _context.SaveChangesAsync(ct);
-            return true;
+            var defaultWallet = Wallet.CreateDefault(userId);
+            _context.Wallets.Add(defaultWallet);
+            try
+            {
+                await _context.SaveChangesAsync(ct);
+                return true;
+            }
+            catch (DbUpdateException)
+            {
+                _context.Entry(defaultWallet).State = EntityState.Detached;
+                var nowExists = await _context.Wallets
+                    .AsNoTracking()
+                    .AnyAsync(w => w.UserId == userId && w.IsDefault, ct);
+                if (nowExists)
+                    return true;
+                throw;
+            }
         });
 
     public async Task<decimal> GetTotalInitialBalanceAsync(string userId, CancellationToken ct = default)

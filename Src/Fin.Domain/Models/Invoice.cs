@@ -40,10 +40,39 @@ public class Invoice : Entity
         TotalAmount = Math.Max(0m, total);
         UpdatedAt = DateTime.UtcNow;
 
+        if (Status == InvoiceStatus.Closed && RemainingBalance == 0m)
+            return;
+
         if (PaidAmount > 0m)
         {
             Status = RemainingBalance == 0m ? InvoiceStatus.Paid : InvoiceStatus.PartiallyPaid;
         }
+    }
+
+    public bool SyncLifecycleStatus(DateTime utcNow)
+    {
+        var original = Status;
+        var today = utcNow.Date;
+
+        if (Status == InvoiceStatus.Open && today > ClosingDate.Date)
+        {
+            Status = InvoiceStatus.Closed;
+        }
+
+        if ((Status == InvoiceStatus.Closed || Status == InvoiceStatus.PartiallyPaid)
+            && today > DueDate.Date
+            && RemainingBalance > 0m)
+        {
+            Status = InvoiceStatus.Overdue;
+        }
+
+        if (Status != original)
+        {
+            UpdatedAt = utcNow;
+            return true;
+        }
+
+        return false;
     }
 
     public void RegisterPayment(decimal amount)
