@@ -15,11 +15,11 @@ public class InvoiceService : BaseService, IInvoiceService
 {
     private readonly IInvoiceRepository _invoiceRepository;
     private readonly ICreditCardRepository _cardRepository;
-    private readonly IWalletRepository _walletRepository;
     private readonly ITransacaoRepository _transacaoRepository;
     private readonly ICategoriaRepository _categoriaRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICategoryValidator _categoryValidator;
+    private readonly IWalletResolver _walletResolver;
     private readonly IInvoiceAllocationService _invoiceAllocation;
 
     public InvoiceService(
@@ -32,16 +32,17 @@ public class InvoiceService : BaseService, IInvoiceService
         INotificador notificador,
         ILogger<InvoiceService>? logger = null,
         ICategoryValidator? categoryValidator = null,
+        IWalletResolver? walletResolver = null,
         IInvoiceAllocationService? invoiceAllocation = null)
         : base(notificador, logger)
     {
         _invoiceRepository = invoiceRepository;
         _cardRepository = cardRepository;
-        _walletRepository = walletRepository;
         _transacaoRepository = transacaoRepository;
         _categoriaRepository = categoriaRepository;
         _unitOfWork = unitOfWork;
         _categoryValidator = categoryValidator ?? new CategoryValidator(categoriaRepository, notificador);
+        _walletResolver = walletResolver ?? new WalletResolver(walletRepository, notificador);
         _invoiceAllocation = invoiceAllocation ?? new InvoiceAllocationService(cardRepository, invoiceRepository, notificador);
     }
 
@@ -106,16 +107,16 @@ public class InvoiceService : BaseService, IInvoiceService
             return RetornaErroProcessamento<InvoiceResponse>(
                 $"O valor do pagamento deve estar entre 0,01 e o saldo restante da fatura ({invoice.RemainingBalance:F2})!");
 
-        var walletId = string.IsNullOrWhiteSpace(request.WalletId)
+        var requestedWalletId = string.IsNullOrWhiteSpace(request.WalletId)
             ? invoice.CreditCard?.DefaultWalletId
             : request.WalletId;
 
-        if (string.IsNullOrWhiteSpace(walletId))
+        if (string.IsNullOrWhiteSpace(requestedWalletId))
             return RetornaErroProcessamento<InvoiceResponse>("Carteira de pagamento não informada!");
 
-        var wallet = await ExecuteAsync(async () => await _walletRepository.GetByIdAsync(walletId, userId, asNoTracking: true, ct));
-        if (wallet is null || !wallet.IsActive)
-            return RetornaErroProcessamento<InvoiceResponse>("Carteira de pagamento inválida!");
+        var resolvedWalletId = await _walletResolver.ResolveActiveWalletIdAsync(requestedWalletId, userId, requireResult: true, ct);
+        if (string.IsNullOrWhiteSpace(resolvedWalletId))
+            return null;
 
         // Categoria obrigatória no schema de Transacao: usa categoria da primeira compra da fatura ou primeira categoria de despesa do usuário
         var settlementCategoryId = invoice.Transactions.FirstOrDefault()?.CategoriaId;
@@ -146,7 +147,7 @@ public class InvoiceService : BaseService, IInvoiceService
                 Titulo = $"Pagamento Fatura {cardLabel} ({invoice.Competence})",
                 Valor = request.Amount,
                 CategoriaId = settlementCategoryId,
-                WalletId = wallet.Id,
+                WalletId = resolvedWalletId,
                 DataMovimentacao = paidAt,
                 Competence = Transacao.FormatCompetence(paidAt),
                 IsRecurring = false,
@@ -160,7 +161,7 @@ public class InvoiceService : BaseService, IInvoiceService
             var payment = new InvoicePayment
             {
                 InvoiceId = invoice.Id,
-                WalletId = wallet.Id,
+                WalletId = resolvedWalletId,
                 SettlementTransactionId = settlementTx.Id,
                 Amount = request.Amount,
                 PaidAt = paidAt
@@ -308,15 +309,15 @@ public class InvoiceService : BaseService, IInvoiceService
         string? validatedDiscountCategoryId = null;
         if (request.DiscountAmount > 0m)
         {
-            validatedDiscountCategoryId = !string.IsNullOrWhiteSpace(request.DiscountCategoryId)
+            var candidateCategoryId = !string.IsNullOrWhiteSpace(request.DiscountCategoryId)
                 ? request.DiscountCategoryId
                 : transactions[0].CategoriaId;
 
-            var discountCat = await ExecuteAsync(async () =>
-                await _categoriaRepository.GetByIdAsync(validatedDiscountCategoryId, userId, asNoTracking: true));
+            var discountCat = await _categoryValidator.ValidateAsync(candidateCategoryId, userId, TransacaoType.Despesa, ct: ct);
+            if (discountCat is null)
+                return null;
 
-            if (discountCat is null || (!discountCat.IsDefault && discountCat.UserId != userId) || discountCat.Type != TransacaoType.Despesa)
-                return RetornaErroProcessamento<InvoiceResponse>("Categoria de desconto inválida!");
+            validatedDiscountCategoryId = discountCat.Id;
         }
 
         return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>

@@ -55,7 +55,6 @@ namespace Fin.Application.http.RequestDTO
         public string? CreditCardId { get; set; }
         public TransactionStatus? Status { get; set; }
         public EntryOrigin? Origin { get; set; }
-        public List<string>? TagIds { get; set; }
 
         public Transacao ToDomain()
             => new Transacao

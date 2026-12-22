@@ -465,42 +465,6 @@ namespace Fin.Infra.Migrations
                     b.ToTable("RecurrenceRules", (string)null);
                 });
 
-            modelBuilder.Entity("Fin.Domain.Models.Tag", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasColumnType("text");
-
-                    b.Property<string>("CorId")
-                        .HasColumnType("text");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
-
-                    b.Property<string>("NormalizedName")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
-
-                    b.Property<string>("UserId")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CorId");
-
-                    b.HasIndex("UserId", "NormalizedName")
-                        .IsUnique()
-                        .HasDatabaseName("UX_Tags_UserId_NormalizedName");
-
-                    b.ToTable("Tags", (string)null);
-                });
-
             modelBuilder.Entity("Fin.Domain.Models.Transacao", b =>
                 {
                     b.Property<string>("Id")
@@ -625,22 +589,6 @@ namespace Fin.Infra.Migrations
                         .HasDatabaseName("IX_Transactions_UserId_WalletId_Status");
 
                     b.ToTable("Transactions", (string)null);
-                });
-
-            modelBuilder.Entity("Fin.Domain.Models.TransactionTag", b =>
-                {
-                    b.Property<string>("TransactionId")
-                        .HasColumnType("text");
-
-                    b.Property<string>("TagId")
-                        .HasColumnType("text");
-
-                    b.HasKey("TransactionId", "TagId");
-
-                    b.HasIndex("TagId")
-                        .HasDatabaseName("IX_TransactionTags_TagId");
-
-                    b.ToTable("TransactionTags", (string)null);
                 });
 
             modelBuilder.Entity("Fin.Domain.Models.UserHiddenCategory", b =>
@@ -956,22 +904,6 @@ namespace Fin.Infra.Migrations
                     b.Navigation("Wallet");
                 });
 
-            modelBuilder.Entity("Fin.Domain.Models.Tag", b =>
-                {
-                    b.HasOne("Fin.Domain.Models.Cor", "Cor")
-                        .WithMany()
-                        .HasForeignKey("CorId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.HasOne("Fin.Domain.Models.Usuario", null)
-                        .WithMany("Tags")
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Cor");
-                });
-
             modelBuilder.Entity("Fin.Domain.Models.Transacao", b =>
                 {
                     b.HasOne("Fin.Domain.Models.Categoria", "Categoria")
@@ -1029,25 +961,6 @@ namespace Fin.Infra.Migrations
                     b.Navigation("RelatedTransaction");
 
                     b.Navigation("Wallet");
-                });
-
-            modelBuilder.Entity("Fin.Domain.Models.TransactionTag", b =>
-                {
-                    b.HasOne("Fin.Domain.Models.Tag", "Tag")
-                        .WithMany("TransactionTags")
-                        .HasForeignKey("TagId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("Fin.Domain.Models.Transacao", "Transaction")
-                        .WithMany("TransactionTags")
-                        .HasForeignKey("TransactionId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Tag");
-
-                    b.Navigation("Transaction");
                 });
 
             modelBuilder.Entity("Fin.Domain.Models.UserHiddenCategory", b =>
@@ -1135,16 +1048,6 @@ namespace Fin.Infra.Migrations
                     b.Navigation("Transactions");
                 });
 
-            modelBuilder.Entity("Fin.Domain.Models.Tag", b =>
-                {
-                    b.Navigation("TransactionTags");
-                });
-
-            modelBuilder.Entity("Fin.Domain.Models.Transacao", b =>
-                {
-                    b.Navigation("TransactionTags");
-                });
-
             modelBuilder.Entity("Fin.Domain.Models.Usuario", b =>
                 {
                     b.Navigation("CreditCards");
@@ -1152,8 +1055,6 @@ namespace Fin.Infra.Migrations
                     b.Navigation("InstallmentPlans");
 
                     b.Navigation("RecurrenceRules");
-
-                    b.Navigation("Tags");
 
                     b.Navigation("Wallets");
 

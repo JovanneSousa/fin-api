@@ -100,8 +100,6 @@ namespace Fin.Application.DTOs
         public string? InstallmentPlanId { get; set; }
         public string? RecurrenceRuleId { get; set; }
         public string? RelatedTransactionId { get; set; }
-        public List<TagResponse> Tags { get; set; } = new();
-        public List<string>? TagIds { get; set; }
 
         public bool ParcelaValida(int parcelas)
             => parcelas >= Fin.Domain.Models.Transacao.MinParcelas

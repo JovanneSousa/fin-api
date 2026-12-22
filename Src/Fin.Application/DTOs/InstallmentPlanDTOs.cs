@@ -45,5 +45,4 @@ public record CreateInstallmentPlanRequest
     public string? CreditCardId { get; set; }
     public TransactionStatus FirstInstallmentStatus { get; set; } = TransactionStatus.Settled;
     public EntryOrigin Origin { get; set; } = EntryOrigin.ManualWeb;
-    public List<string>? TagIds { get; set; }
 }

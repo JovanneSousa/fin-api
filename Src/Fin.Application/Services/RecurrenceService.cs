@@ -115,11 +115,17 @@ public class RecurrenceService : BaseService, IRecurrenceService
         return Math.Round(raw, 2);
     }
 
+    private const int MaxProjectionDays = 366 * 5;
+
     public async Task<IReadOnlyList<RecurrenceProjectionItemResponse>> GetProjectionAsync(
         string userId, DateTime startDate, DateTime endDate, CancellationToken ct = default)
     {
         if (startDate > endDate)
             return RetornaErroProcessamento<IReadOnlyList<RecurrenceProjectionItemResponse>>("A data de fim deve ser maior ou igual à data de início!")
+                   ?? Array.Empty<RecurrenceProjectionItemResponse>();
+
+        if ((endDate.Date - startDate.Date).TotalDays > MaxProjectionDays)
+            return RetornaErroProcessamento<IReadOnlyList<RecurrenceProjectionItemResponse>>("O período máximo de projeção é de 5 anos!")
                    ?? Array.Empty<RecurrenceProjectionItemResponse>();
 
         var rules = await ExecuteAsync(async () => await _ruleRepository.GetByUserIdAsync(userId, ct));

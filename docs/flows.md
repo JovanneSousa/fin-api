@@ -69,7 +69,7 @@ flowchart LR
 | `POST /api/transacoes/novo` | `FIN:TRN_CRIAR` | Aceita `Idempotency-Key`. Suporta `walletId` (ou carteira padrão) **ou** `creditCardId` (somente `Despesa`). Se `creditCardId` for informado, zera `WalletId`, aloca via `IInvoiceAllocationService` e recalcula faturas. Se parcelado legado (`isRecurring && parcelas >= 2`), cria também o `InstallmentPlan` vinculado. |
 | `PATCH /api/transacoes/{id}/settle` | `FIN:TRN_EDITAR` | Transiciona `Pending -> Settled` e marca o `InstallmentPlan` associado como `Completed` quando todas as parcelas estiverem efetivadas. |
 | `POST /api/transacoes/refund` | `FIN:TRN_CRIAR` | Exige `original.Nature == Expense` e valida saldo estornável (`alreadyRefunded + amount <= original.Valor`). Se a compra original for de cartão (`original.InvoiceId != null`), aloca o estorno na fatura original (se `Open`) ou na fatura aberta atual do cartão e recalcula o total (sem inflar saldo em caixa). |
-| `PUT /api/transacoes/{id}` | `FIN:TRN_EDITAR` | Bloqueia edição de `InvoiceSettlement` e de lançamentos em faturas fechadas/pagas. Atualiza `Competence`, substitui tags (`ReplaceTagsAsync`), preserva alocação em faturas ao regenerar parcelas e recalcula todas as faturas afetadas. |
+| `PUT /api/transacoes/{id}` | `FIN:TRN_EDITAR` | Bloqueia edição de `InvoiceSettlement` e de lançamentos em faturas fechadas/pagas. Atualiza `Competence`, preserva alocação em faturas ao regenerar parcelas e recalcula todas as faturas afetadas. |
 | `DELETE /api/transacoes/{id}` | `FIN:TRN_EXCLUIR` | Bloqueia exclusão de `InvoiceSettlement`, parcelas filhas individuais e lançamentos em faturas fechadas/pagas. Recalcula todas as faturas afetadas e remove `InstallmentPlan` vazio. |
 
 ---
