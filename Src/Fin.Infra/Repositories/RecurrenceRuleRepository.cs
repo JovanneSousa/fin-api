@@ -18,6 +18,8 @@ public class RecurrenceRuleRepository : BaseRepository, IRecurrenceRuleRepositor
                 .AsNoTracking()
                 .AsSplitQuery()
                 .Include(r => r.Category)
+                .Include(r => r.CreditCard)
+                .Include(r => r.Wallet)
                 .Include(r => r.AmountHistory.OrderByDescending(h => h.ChangedAt))
                 .Where(r => r.UserId == userId)
                 .OrderBy(r => r.Status)

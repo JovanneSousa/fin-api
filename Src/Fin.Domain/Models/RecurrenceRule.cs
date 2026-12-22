@@ -20,6 +20,7 @@ public class RecurrenceRule : Entity
     public string? WalletId { get; set; }
     public Wallet? Wallet { get; set; }
     public string? CreditCardId { get; set; }
+    public CreditCard? CreditCard { get; set; }
     public RecurrenceStatus Status { get; set; } = RecurrenceStatus.Active;
     public DateTime StartDate { get; set; }
     public DateTime? EndDate { get; set; }

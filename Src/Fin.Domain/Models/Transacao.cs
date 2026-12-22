@@ -42,13 +42,13 @@ namespace Fin.Domain.Models
         public string? WalletId { get; set; }
         public Wallet? Wallet { get; set; }
         public string? InvoiceId { get; set; }
+        public Invoice? Invoice { get; set; }
         public string? InstallmentPlanId { get; set; }
         public InstallmentPlan? InstallmentPlan { get; set; }
         public string? RecurrenceRuleId { get; set; }
         public RecurrenceRule? RecurrenceRule { get; set; }
         public string? RelatedTransactionId { get; set; }
         public Transacao? RelatedTransaction { get; set; }
-        public ICollection<TransactionTag> TransactionTags { get; set; } = new List<TransactionTag>();
 
         public static string FormatCompetence(DateTime date)
             => $"{date.Year:D4}-{date.Month:D2}";

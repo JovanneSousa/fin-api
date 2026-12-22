@@ -35,7 +35,8 @@ namespace Fin.Infra.Repositories
                 var txQuery = _context.Transactions
                     .AsNoTracking()
                     .Where(t => t.UserId == userId
-                                && t.DataMovimentacao <= date
+                                && t.DataMovimentacao < date
+                                && t.InvoiceId == null
                                 && t.Status != TransactionStatus.Cancelled
                                 && t.Nature != TransactionNature.Transfer);
 
@@ -82,7 +83,8 @@ namespace Fin.Infra.Repositories
                                 t.DataMovimentacao >= dataInicial &&
                                 t.DataMovimentacao <= dataFinal &&
                                 t.Status != TransactionStatus.Cancelled &&
-                                t.Nature != TransactionNature.Transfer)
+                                t.Nature != TransactionNature.Transfer &&
+                                t.Nature != TransactionNature.InvoiceSettlement)
                     .Select(t => new
                     {
                         t.DataMovimentacao.Year,
@@ -115,8 +117,8 @@ namespace Fin.Infra.Repositories
                         .ThenInclude(c => c.IconePadrao)
                     .Include(t => t.Categoria)
                         .ThenInclude(c => c.CorPadrao)
-                    .Include(t => t.TransactionTags)
-                        .ThenInclude(tt => tt.Tag)
+                    .Include(t => t.Invoice)
+                        .ThenInclude(i => i.CreditCard)
                     .FirstOrDefaultAsync(t => t.UserId == userId && t.IdempotencyKey == idempotencyKey));
 
         public async Task<decimal> GetRefundedAmountAsync(string relatedTransactionId)
@@ -127,30 +129,6 @@ namespace Fin.Infra.Repositories
                                 && t.Nature == TransactionNature.Refund
                                 && t.Status != TransactionStatus.Cancelled)
                     .SumAsync(t => (decimal?)t.Valor ?? 0m));
-
-        public async Task<bool> ReplaceTagsAsync(string transactionId, IEnumerable<string> tagIds)
-            => await ExecuteAsync(async () =>
-            {
-                var existing = await _context.TransactionTags
-                    .Where(tt => tt.TransactionId == transactionId)
-                    .ToListAsync();
-
-                if (existing.Count > 0)
-                    _context.TransactionTags.RemoveRange(existing);
-
-                var distinctIds = tagIds.Distinct().ToList();
-                foreach (var tagId in distinctIds)
-                {
-                    _context.TransactionTags.Add(new TransactionTag
-                    {
-                        TransactionId = transactionId,
-                        TagId = tagId
-                    });
-                }
-
-                await SaveChangesAsync();
-                return true;
-            });
 
         public async Task<bool> TransactionsExistsByCategoryAsync(string userId, string categoryId)
             => await ExecuteAsync(async () 
@@ -179,9 +157,8 @@ namespace Fin.Infra.Repositories
                         .ThenInclude(c => c.CorCategoriaUsuarios
                             .Where(c => c.UserId == userId))
                             .ThenInclude(c => c.Cor)
-                    .Include(t => t.TransactionTags)
-                        .ThenInclude(tt => tt.Tag)
-                            .ThenInclude(tag => tag.Cor)
+                    .Include(t => t.Invoice)
+                        .ThenInclude(i => i.CreditCard)
                     .FirstOrDefaultAsync(t => t.Id == id);
             });
 
@@ -215,9 +192,8 @@ namespace Fin.Infra.Repositories
                         .ThenInclude(c => c.CorCategoriaUsuarios
                             .Where(c => c.UserId == userId))
                             .ThenInclude(c => c.Cor)
-                    .Include(t => t.TransactionTags)
-                        .ThenInclude(tt => tt.Tag)
-                            .ThenInclude(tag => tag.Cor)
+                    .Include(t => t.Invoice)
+                        .ThenInclude(i => i.CreditCard)
                     .ToListAsync();
 
                 return ((IEnumerable<Transacao>)items, totalCount);
@@ -271,9 +247,8 @@ namespace Fin.Infra.Repositories
                             .ThenInclude(c => c.CorCategoriaUsuarios
                             .Where(c => c.UserId == userId))
                             .ThenInclude(c => c.Cor)
-                        .Include(t => t.TransactionTags)
-                            .ThenInclude(tt => tt.Tag)
-                                .ThenInclude(tag => tag.Cor)
+                        .Include(t => t.Invoice)
+                            .ThenInclude(i => i.CreditCard)
                         .ToListAsync();
             });
 

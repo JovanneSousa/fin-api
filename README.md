@@ -1,142 +1,98 @@
 # Fin-API 💰
 
-Fin-API é uma API RESTful desenvolvida em **.NET 10** para gerenciamento de finanças pessoais. Este projeto faz parte de um ecossistema distribuído, integrando-se com serviços de autenticação e mensageria para garantir consistência de dados e segurança robusta.
+Fin-API é uma API RESTful desenvolvida em **.NET 10** (`net10.0`) para gestão de finanças pessoais, com suporte completo a **Múltiplas Carteiras (base), Tags, Recorrências & Assinaturas, Parcelamentos (`InstallmentPlan`), Cartões de Crédito, Motor de Faturas (`BillingCycle`) e Regime Contábil Anti-Dupla-Contagem (Competência vs. Caixa)**.
 
 ---
 
 ## 🏗️ Ecossistema e Integrações
 
-A `Fin-API` não opera isoladamente. Ela depende e interage com dois outros componentes principais do ecossistema:
-
-### 1. 🔐 Auth.Api (Serviço de Autenticação)
-Responsável por toda a gestão de identidade, login e emissão de tokens JWT.
-*   **Dependência:** A `Fin-API` utiliza os tokens JWT emitidos pela `Auth.Api` para autorizar requisições.
-*   **Sincronização:** Quando um usuário se cadastra na `Auth.Api`, uma mensagem de integração é enviada para a `Fin-API` para que o perfil local do usuário seja criado.
-
-### 2. 🚌 Jovane.MessageBus (Mensageria)
-Biblioteca central que abstrai a comunicação via **RabbitMQ**.
-*   **Papel:** Facilita a comunicação assíncrona entre o serviço de autenticação e a API financeira.
-*   **Padrão:** Utiliza o padrão **Request/Response** para garantir que o usuário seja criado com sucesso na base financeira antes de confirmar o registro no serviço de identidade.
+1. **🔐 Identix / Auth.Api (OIDC + JWT Bearer):**
+   - Emite tokens JWT assinados assimetricamente validados via **JWKS Discovery**.
+   - **JIT Provisioning (`UserJitProvisioningMiddleware`):** na primeira requisição autenticada de um usuário, a `Fin-API` sincroniza automaticamente o perfil local em `Usuarios` e provisiona a `"Carteira Principal"` (`IsDefault = true`).
+2. **💎 FinControl (`fin` — React 19 SPA):**
+   - Frontend web que consome os módulos de transações, categorias, carteiras, tags, recorrências/assinaturas, parcelamentos, cartões e faturas.
+3. **🤖 SmartApi (Java + Spring AI):**
+   - Assistente financeiro integrado via OpenFeign, preparado com ganchos *AI-Ready* (`Idempotency-Key`, `EntryOrigin`, `/api/wallets/resolve`, `/api/cards/resolve`, `/api/tags?q=...`).
 
 ---
 
 ## 🚀 Tecnologias Utilizadas
 
-*   **Platform:** [.NET 10.0](https://dotnet.microsoft.com/)
-*   **Database:** [PostgreSQL](https://www.postgresql.org/) (via Entity Framework Core)
-*   **ORM:** [Entity Framework Core](https://docs.microsoft.com/en-us/ef/core/)
-*   **Authentication:** JWT (JSON Web Token) validado via ASP.NET Core Identity
-*   **Messaging:** RabbitMQ (via biblioteca `Jovane.MessageBus`)
-*   **Documentation:** Swagger / OpenAPI
-*   **Logging:** Serilog
-*   **Object Mapping:** AutoMapper
-*   **Validation:** FluentValidation
+- **.NET 10.0** + **ASP.NET Core Web API**
+- **PostgreSQL** + **Entity Framework Core 10** (`Npgsql`)
+- **JWT Bearer + JWKS Discovery** (`Jovanne.Jwks.Client`) + Claims-Based Authorization (`[ClaimsAuthorize]`)
+- **FluentValidation**, **AutoMapper**, **Serilog + Grafana Loki**, **Swagger / OpenAPI**
+- **xUnit + Moq + EF Core SQLite** (`Tests/Application.UnitTests`)
 
 ---
 
-## 🏗️ Arquitetura do Sistema
+## 🏗️ Arquitetura e Padrões SOLID
 
-O projeto adota uma arquitetura em camadas focada em desacoplamento:
-
-*   **Controllers:** Portas de entrada HTTP. Validam o estado básico e delegam para os serviços.
-*   **Services:** Camada de lógica de negócio. Realizam validações complexas e interagem com a camada de dados.
-*   **Integration Handlers:** `RegistroUsuarioIntegrationHandler` atua como um consumer de background, escutando eventos do Message Bus.
-*   **Repositories:** Abstração de acesso ao PostgreSQL.
-*   **Notification Pattern:** Gerenciamento de erros sem o uso de exceções custosas.
-
-### Diagrama de Fluxo de Integração
-
-```mermaid
-sequenceDiagram
-    participant Client as Frontend/Mobile
-    participant Auth as Auth.Api
-    participant Bus as RabbitMQ (MessageBus)
-    participant Fin as Fin-API
-
-    Client->>Auth: POST /api/auth/registrar
-    Auth->>Auth: Cria Identidade (ASP.NET Identity)
-    Auth->>Bus: Request: UsuarioRegistradoIntegrationEvent
-    Bus->>Fin: Entrega Evento
-    Fin->>Fin: Cria Perfil de Usuário Local
-    Fin-->>Bus: Response: Success/Fail
-    Bus-->>Auth: Retorna Status da Criação
-    Auth-->>Client: HTTP 200 (Token JWT)
-```
+- **`Fin.Domain`**: Entidades ricas (`Transacao`, `Categoria`, `Usuario`, `Wallet`, `Tag`, `InstallmentPlan`, `RecurrenceRule`, `CreditCard`, `Invoice`, `InvoicePayment`), Value Object `BillingCycle`, Enums (`TransactionNature`, `TransactionStatus`, `EntryOrigin`, `InvoiceStatus`, `CardBrand`, `WalletType`, `RecurrenceFrequency`) e Validations.
+- **`Fin.Application`**: Serviços de domínio/aplicação herdados de `BaseService` com Notification Pattern (`INotificador`), `IUnitOfWork` e serviços transversais SOLID em `Services/Shared/` (`ICategoryValidator`, `IWalletResolver`, `IInvoiceAllocationService`).
+- **`Fin.Infra`**: `ApiDbContext`, `IEntityTypeConfiguration<T>`, `UnitOfWork` transacional com rollback automático, Repositórios (`AsNoTracking`/`AsSplitQuery`) e Migrations com backfills idempotentes.
+- **`Fin.API`**: Controllers enxutas herdando de `MainController` (`CustomResponse`), `UserJitProvisioningMiddleware`, `LogContextMiddleware`, `GlobalExceptionHandler` e `RecurrenceGenerationHostedService`.
 
 ---
 
 ## 🔌 Endpoints Principais
 
-A API utiliza **Claims-Based Authorization**. O token JWT deve conter as permissões específicas (ex: `FIN:TRN_LER`) para acessar os recursos.
+Todas as rotas protegidas reutilizam as claims financeiras (`FIN:CTG_*` e `FIN:TRN_*`).
 
 ### 👤 Usuários (`/api/usuarios`)
-| Método | Rota | Descrição |
-| :--- | :--- | :--- |
-| `GET` | `/` | Retorna os dados do usuário atual (baseado no ID do Token). |
+| Método | Rota | Descrição | Permissão |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/` | Retorna o perfil do usuário autenticado. | `FIN:TRN_LER` |
 
 ### 🏷️ Categorias (`/api/categories`)
-| Método | Rota | Descrição | Permissão Requerida |
+| Método | Rota | Descrição | Permissão |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/` | Lista categorias do usuário. | `FIN:CTG_LER` |
-| `POST` | `/` | Cria nova categoria. | `FIN:CTG_CRIAR` |
-| `PUT` | `/atualizar/{id}` | Atualiza categoria. | `FIN:CTG_CRIAR` |
-| `DELETE` | `/{id}` | Remove categoria. | `FIN:CTG_EXCLUIR` |
+| `GET` | `/`, `/{id}`, `/icones`, `/cores` | Lista categorias (com overrides e filtro de ocultas), ícones e cores (cache 1h). | `FIN:CTG_LER` |
+| `POST` | `/` | Cria categoria ou reativa categoria padrão oculta. | `FIN:CTG_CRIAR` |
+| `PUT` | `/atualizar/{id}` | Atualiza categoria do usuário ou cria/atualiza override de ícone/cor em padrão. | `FIN:CTG_CRIAR` |
+| `DELETE` | `/{id}` | Oculta categoria padrão ou exclui categoria do usuário (sem transações). | `FIN:CTG_EXCLUIR` |
 
-### 💸 Transações (`/api/transacoes`)
-| Método | Rota | Descrição | Permissão Requerida |
+### 💸 Transações e Saldos (`/api/transacoes`)
+| Método | Rota | Descrição | Permissão |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/saldo` | Saldo total consolidado. | `FIN:TRN_LER` |
-| `GET` | `/periodo` | Filtro por data. | `FIN:TRN_LER` |
-| `POST` | `/novo` | Registra entrada/saída. | `FIN:TRN_CRIAR` |
-| `DELETE` | `/{id}` | Estorna transação. | `FIN:TRN_EXCLUIR` |
+| `GET` | `/` | Listagem paginada (`page`, `pageSize`). | `FIN:TRN_LER` |
+| `GET` | `/saldo`, `/saldo-resumo` | Saldo em caixa real e resumo real vs. previsto (exclui compras em fatura e `Transfer`). | `FIN:TRN_LER` |
+| `GET` | `/periodo`, `/saldo-mes`, `/{id}` | Consultas por período, comparativo mensal anti-dupla-contagem e detalhe. | `FIN:TRN_LER` |
+| `POST` | `/novo` | Cria transação à vista, parcelada ou recorrente (carteira ou `creditCardId`; suporta `Idempotency-Key`). | `FIN:TRN_CRIAR` |
+| `PATCH` | `/{id}/settle` | Efetiva (`Pending -> Settled`) e atualiza conclusão de `InstallmentPlan`. | `FIN:TRN_EDITAR` |
+| `POST` | `/refund` | Registra estorno parcial/total em carteira ou na fatura do cartão (`Idempotency-Key`). | `FIN:TRN_CRIAR` |
+| `PUT` / `DELETE` | `/{id}` | Edição (com tags/competência/recálculo de fatura) e exclusão segura. | `FIN:TRN_EDITAR` / `EXCLUIR` |
+
+### 👛 Carteiras (`/api/wallets`) & 🔖 Tags (`/api/tags`)
+| Método | Rota | Descrição | Permissão |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/wallets`, `/api/wallets/resolve?q=` | Lista carteiras ativas com saldo real/previsto e busca case/accent-insensitive. | `FIN:TRN_LER` |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/tags`, `/api/tags/{id}` | CRUD completo de tags com busca normalizada `?q=`. | `FIN:TRN_*` |
+
+### 📆 Parcelamentos (`/api/installments`) & 🔁 Recorrências/Assinaturas (`/api/recurrences`)
+| Método | Rota | Descrição | Permissão |
+| :--- | :--- | :--- | :--- |
+| `GET` / `POST` / `DELETE` | `/api/installments` | Listagem (`status`, `competence`), criação (Carteira ou Cartão) e exclusão com recálculo de faturas. | `FIN:TRN_*` |
+| `GET` | `/api/recurrences`, `/projection`, `/subscriptions-summary` | Regras, projeção futura e painel consolidado de assinaturas (mensal/anualizado). | `FIN:TRN_LER` |
+| `POST` / `PUT` / `PATCH` / `DELETE` | `/api/recurrences` | CRUD, reajuste com histórico (`/amount`), `/pause`, `/resume` e `/cancel`. | `FIN:TRN_*` |
+
+### 💳 Cartões de Crédito (`/api/cards`) & 🧾 Faturas (`/api/invoices`)
+| Método | Rota | Descrição | Permissão |
+| :--- | :--- | :--- | :--- |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/cards`, `/resolve`, `/{id}/invoices/timeline` | CRUD de cartões com limite comprometido/disponível, melhor dia de compra e timeline de faturas. | `FIN:TRN_*` |
+| `GET` | `/api/invoices/{id}`, `/card/{cardId}/competence/{yyyy-MM}` | Detalhe da fatura com itens, breakdown por categoria, pagamentos e status efetivo. | `FIN:TRN_LER` |
+| `POST` | `/api/invoices/{id}/pay`, `/carry-over`, `/refund`, `/anticipate` | Pagamento total/parcial (`InvoiceSettlement`), transporte de saldo, estorno e antecipação com desconto. | `FIN:TRN_EDITAR` / `CRIAR` |
 
 ---
 
-## ⚙️ Configuração de Ambiente
+## 🛠️ Como Executar
 
-Para que a integração funcione, os segredos de JWT e as URLs do RabbitMQ devem estar sincronizados entre os serviços.
-
-### AppSettings Sync
-```json
-{
-  "ConnectionStrings": {
-    "DefaultConnection": "Host=localhost;Database=FinDb;..."
-  },
-  "JwtSettings": {
-    "Segredo": "MESMA_CHAVE_DO_AUTH_API",
-    "Emissor": "AuthApi",
-    "Audiencia": "FinFront"
-  },
-  "RabbitMQ": {
-    "Host": "localhost"
-  }
-}
+```powershell
+dotnet tool restore
+dotnet build
+dotnet test --verbosity minimal
+dotnet tool run dotnet-ef database update --project Src/Fin.Infra --startup-project Src/Fin.API
+dotnet run --project Src/Fin.API/Fin.API.csproj
 ```
 
----
-
-## 🛠️ Como Executar o Ecossistema
-
-1.  **Suba a infraestrutura:** Certifique-se de que o **PostgreSQL** e o **RabbitMQ** estão rodando.
-2.  **Inicie a Auth.Api:** Necessária para o fluxo de registro e login.
-3.  **Inicie a Fin-API:**
-    ```bash
-    dotnet restore
-    dotnet ef database update
-    dotnet run
-    ```
-4.  **Fluxo de Teste:** Registre um usuário via `Auth.Api`. Verifique no log da `Fin-API` o recebimento da mensagem de integração.
-
----
-
-## 📋 Requisitos para Implementação de Nova Autenticação
-
-Caso deseje substituir a `Auth.Api`, o novo serviço deve:
-1.  Emitir um JWT contendo a claim `sub` (ou o ID do usuário) e as permissões no formato `FIN:XXXX`.
-2.  Enviar um `UsuarioRegistradoIntegrationEvent` via RabbitMQ para a fila esperada pelo `RegistroUsuarioIntegrationHandler`, garantindo que a `Fin-API` conheça o novo `UserId`.
-
----
-
-## 📝 Licença
-
-Desenvolvido para fins de estudo por **Jovane Sousa**.
+Consulte **[CONTEXT.md](CONTEXT.md)** e **[docs/flows.md](docs/flows.md)** para arquitetura detalhada e diagramas de fluxo.

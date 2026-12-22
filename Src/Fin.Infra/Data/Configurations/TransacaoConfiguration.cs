@@ -58,6 +58,12 @@ namespace Fin.Infra.Data.Configurations
                 .IsRequired(false)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            builder.HasOne(t => t.Invoice)
+                .WithMany(i => i.Transactions)
+                .HasForeignKey(t => t.InvoiceId)
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Restrict);
+
             builder.HasOne(t => t.InstallmentPlan)
                 .WithMany(p => p.Transactions)
                 .HasForeignKey(t => t.InstallmentPlanId)

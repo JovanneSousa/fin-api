@@ -17,7 +17,9 @@ public class InstallmentPlanRepository : BaseRepository, IInstallmentPlanReposit
                 .AsNoTracking()
                 .AsSplitQuery()
                 .Include(p => p.Category)
+                .Include(p => p.CreditCard)
                 .Include(p => p.Transactions)
+                    .ThenInclude(t => t.Invoice)
                 .Where(p => p.UserId == userId)
                 .OrderByDescending(p => p.CreatedAt)
                 .ToListAsync(ct));
@@ -25,9 +27,11 @@ public class InstallmentPlanRepository : BaseRepository, IInstallmentPlanReposit
     public async Task<InstallmentPlan?> GetByIdAsync(string id, string userId, bool includeTransactions = true, CancellationToken ct = default)
         => await ExecuteAsync(async () =>
         {
-            IQueryable<InstallmentPlan> query = _context.InstallmentPlans.Include(p => p.Category);
+            IQueryable<InstallmentPlan> query = _context.InstallmentPlans
+                .Include(p => p.Category)
+                .Include(p => p.CreditCard);
             if (includeTransactions)
-                query = query.Include(p => p.Transactions);
+                query = query.Include(p => p.Transactions).ThenInclude(t => t.Invoice);
 
             return await query.FirstOrDefaultAsync(p => p.Id == id && p.UserId == userId, ct);
         });

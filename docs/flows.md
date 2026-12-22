@@ -1,6 +1,6 @@
 # Mapeamento de Fluxos e Arquitetura — Fin-API (`docs/flows.md`)
 
-Este documento detalha os fluxos reais implementados na solution `fin-api.sln`, suas camadas, regras de negócio, modelos de dados e integrações externas.
+Este documento mapeia os fluxos reais implementados na `Fin-API` após a entrega e o saneamento das **Fases 0 e 1** da Issue #16.
 
 ---
 
@@ -8,166 +8,119 @@ Este documento detalha os fluxos reais implementados na solution `fin-api.sln`, 
 
 ```mermaid
 flowchart LR
-    Front["FinControl (React SPA)"] -->|JWT Bearer| Api["Fin.API (Controllers + JWKS)"]
-    Smart["SmartApi (Java + Spring AI / Telegram)"] -->|JWT Bearer via OpenFeign| Api
-    Auth["Auth.Api (.NET 10 IdP)"] <-->|JWKS Discovery (/jwks)| Api
-    Auth -->|Request: UsuarioRegistradoIntegrationEvent| RMQ[(RabbitMQ / Jovane.MessageBus)]
-    RMQ -->|Consumer: RegistroUsuarioIntegrationHandler| App["Fin.Application (Services)"]
-    Api --> App
-    App --> Infra["Fin.Infra (Repositories + EF Core)"]
+    Front["FinControl (React 19 SPA)"] -->|OIDC JWT Bearer| Api["Fin.API (Controllers + JIT Middleware)"]
+    Smart["SmartApi (Spring AI)"] -->|JWT Bearer| Api
+    IdP["Identix / Auth.Api"] <-->|JWKS Discovery| Api
+    Api --> App["Fin.Application (Services + Shared SOLID)"]
+    Job["RecurrenceGenerationHostedService (6h)"] --> App
+    App --> Infra["Fin.Infra (Repositories + UnitOfWork + EF Core)"]
     Infra --> PG[(PostgreSQL)]
 ```
 
-### Padrão de Resposta HTTP (`MainController.CustomResponse`)
-Todas as actions das controllers (`TransacoesController`, `CategoriesController`, `UsuarioController`) utilizam `CustomResponse(...)`:
-- **Sucesso (`200 OK`):**
-  ```json
-  {
-    "success": true,
-    "data": { ... }
-  }
-  ```
-- **Erro de validação ou regra de negócio (`400 Bad Request`):**
-  ```json
-  {
-    "success": false,
-    "errors": [
-      "Mensagem de erro 1"
-    ]
-  }
-  ```
+### Serviços Transversais SOLID (`Src/Fin.Application/Services/Shared/`)
+- **`ICategoryValidator`:** valida existência, permissão (`IsDefault || UserId`), `Type` e bloqueio de categoria oculta (`IsCategoryHiddenAsync`).
+- **`IWalletResolver`:** resolve carteira solicitada ou provisiona/retorna a `"Carteira Principal"` (`EnsureDefaultWalletAsync` idempotente).
+- **`IInvoiceAllocationService`:** valida cartão ativo, aloca transações em `Invoice`s sequenciais via `BillingCycle`, protege faturas fechadas/pagas, recalcula totais e resolve fatura de destino para estornos.
 
 ---
 
-## 2. Fluxo de Sincronização de Usuário via RabbitMQ
-
-**Entry point:** `RegistroUsuarioIntegrationHandler` (`BackgroundService` em `Src/Fin.Application/Services/RegistroUsuarioIntegrationHandler.cs`)
+## 2. Provisionamento JIT de Usuário e Carteira Padrão
 
 ```mermaid
 sequenceDiagram
-    participant Auth as Auth.Api
-    participant Bus as RabbitMQ (Jovane.MessageBus)
-    participant Handler as RegistroUsuarioIntegrationHandler
-    participant Svc as UsuarioService / UsuarioRepository
-    participant DB as PostgreSQL (Usuarios)
+    participant Client as FinControl / SmartApi
+    participant MW as UserJitProvisioningMiddleware
+    participant Svc as UsuarioService
+    participant Wallet as WalletRepository
+    participant DB as PostgreSQL
 
-    Auth->>Bus: RequestAsync(UsuarioRegistradoIntegrationEvent)
-    Bus->>Handler: RespondAsync -> RegistrarUsuario(evento)
-    Handler->>Handler: AutoMapper -> Usuario + usuario.EhValido() (UsuarioValidation)
-    alt Usuário inválido no FluentValidation
-        Handler-->>Bus: ResponseMessage(usuario.ValidationResult)
-    else Dados válidos
-        Handler->>Svc: CriarUsuarioAsync(usuario)
-        Svc->>DB: INSERT INTO "Usuarios" (Id, Nome, Email)
-        alt Erro de persistência / Notificação
-            Handler-->>Bus: ResponseMessage(ValidationFailure)
-        else Sucesso
-            Handler-->>Bus: ResponseMessage(ValidationResult válido)
-        end
-    end
-    Bus-->>Auth: Confirma criação para concluir vínculo de Role
+    Client->>MW: Request com JWT válido (sub, name, email)
+    MW->>MW: Verifica IMemoryCache (evita hit repetido)
+    MW->>Svc: GarantirUsuarioAsync(sub, name, email)
+    Svc->>DB: Upsert em Usuarios
+    Svc->>Wallet: EnsureDefaultWalletAsync(userId)
+    Wallet->>DB: Insere "Carteira Principal" (IsDefault=true) se ausente
+    MW->>Client: Segue pipeline HTTP normalmente
 ```
-
-- **Regra de Identidade:** O `Id` gerado no ASP.NET Identity da `Auth.Api` é preservado como chave primária na tabela `Usuarios` da `Fin-API`.
 
 ---
 
-## 3. Fluxo de Categorias, Ícones e Cores (`/api/categories`)
-
-**Entry point:** `CategoriesController` -> `CategoriaService` -> `CategoriaRepository`
-
-### 3.1 Modelo de Categorias Padrão vs. Personalizadas
-A `Fin-API` suporta categorias globais (`IsDefault = true`, compartilhadas entre todos os usuários) e categorias criadas pelo próprio usuário (`IsDefault = false`, `UserId = <id>`).
+## 3. Regra Contábil: Competência vs. Caixa (Anti-Dupla-Contagem)
 
 ```mermaid
-erDiagram
-    Categoria ||--o{ Transacao : "classifica"
-    Categoria }o--|| Icon : "IconePadrao (IconId)"
-    Categoria }o--|| Cor : "CorPadrao (CorId)"
-    Categoria ||--o{ UserHiddenCategory : "oculta para usuário"
-    Categoria ||--o{ IconeCategoriaUsuario : "override de ícone"
-    Categoria ||--o{ CorCategoriaUsuario : "override de cor"
+flowchart LR
+    subgraph Competencia["Visão de Competência (GetValuesByMonth / Categorias)"]
+        C1["Compra / Parcela / Assinatura no Cartão\n(InvoiceId != null, Nature = Expense)"] --> C2["Contabiliza na Categoria original"]
+        C3["Estorno (Nature = Refund)"] --> C4["Deduz da Despesa no período"]
+    end
+
+    subgraph Caixa["Visão de Caixa (GetBalanceSummaryAsync / GetSaldoTotal)"]
+        X1["Transação em Carteira\n(InvoiceId == null, Data < início próximo mês)"] --> X2["RealBalance (Settled)\nProjectedBalance (+PendingIncome -PendingExpense)"]
+        X3["Pagamento de Fatura\n(Nature = InvoiceSettlement, WalletId != null, InvoiceId == null)"] --> X4["Reduz saldo da Carteira e libera Limite\nNÃO soma novamente em GetValuesByMonth"]
+    end
 ```
-
-### 3.2 Operações Detalhadas
-
-| Endpoint | Permissão | Comportamento e Regras de Negócio |
-| :--- | :--- | :--- |
-| `GET /api/categories` | `FIN:CTG_LER` | Busca todas as categorias onde `UserId == userId \|\| IsDefault` (`AsNoTracking` + `AsSplitQuery`), incluindo `IconePadrao`, `CorPadrao` e overrides do usuário (`IconeCategoriaUsuarios`, `CorCategoriaUsuarios`). Filtra e remove as categorias padrão presentes em `UserHiddenCategories` para o usuário. |
-| `GET /api/categories/{id}` | `FIN:CTG_LER` | Busca a categoria por ID (`AsNoTracking` + `AsSplitQuery`) com seus ícones/cores. Se `!IsDefault && UserId != userId`, bloqueia com notificação `"Você não tem acesso a essa categoria!"`. |
-| `GET /api/categories/icones` | `FIN:CTG_LER` | Lista todos os ícones cadastrados na tabela `Icon` ordenados por `Name` (`AsNoTracking` + `IMemoryCache` com TTL de 1h). |
-| `GET /api/categories/cores` | `FIN:CTG_LER` | Lista todas as cores cadastradas na tabela `Cor` (`AsNoTracking` + `IMemoryCache` com TTL de 1h). |
-| `POST /api/categories` | `FIN:CTG_CRIAR` | 1. Verifica se já existe categoria (padrão ou do usuário) com o mesmo `(Name, Type)`.<br>2. Se existir e **não** estiver oculta, notifica `"Categoria já existe para este usuário."`.<br>3. Se existir e estiver oculta em `UserHiddenCategories`, remove a ocultação (`ShowHiddenCategory`), recarrega a categoria com `Icone`/`Cor` e retorna o DTO hidratado.<br>4. Caso contrário, cria nova categoria vinculada ao `userId` e recarrega `Icone`/`Cor` no DTO retornado. |
-| `PUT /api/categories/atualizar/{id}` | `FIN:CTG_CRIAR` | - **Se `IsDefault == true`:** proíbe alterar `Name` ou `Type` quando enviados diferentes do padrão. Permite payload parcial e executa **Upsert atômico** (`IUnitOfWork`) em `IconeCategoriaUsuarios`/`CorCategoriaUsuarios` (PK `(UserId, CategoriaId)`), removendo o override caso volte ao ícone/cor padrão.<br>- **Se `IsDefault == false`:** valida posse (`UserId == userId`), bloqueia troca de `Type` se houver transações associadas, valida unicidade `(Name, Type)` na renomeação e atualiza em `Categories`.<br>- Ao final, recarrega a categoria via `GetByIdAsync` retornando `Icone`, `Cor`, `IsDefault` e IDs efetivos atualizados. |
-| `DELETE /api/categories/{id}` | `FIN:CTG_EXCLUIR` | 1. Valida existência e propriedade (`categoria.UserId != userId && categoria.UserId != null`).<br>2. Verifica se existem transações do usuário associadas à categoria; se houver, bloqueia (`"Não é possível deletar uma categoria associada a transações."`).<br>3. **Se `IsDefault == true`:** insere registro em `UserHiddenCategories` (`HiddenCategory`).<br>4. **Se `IsDefault == false`:** remove o registro da tabela `Categories` (`DeleteAsync`). Retorna `ResponseSuccessDTO<bool>` com `data: true`. |
 
 ---
 
-## 4. Fluxo de Transações e Saldos (`/api/transacoes`)
+## 4. Fluxo de Transações, Estorno e Baixa (`/api/transacoes`)
 
-**Entry point:** `TransacoesController` -> `TransactionService` (`TransacaoService.cs`) -> `TransacaoRepository`
+| Endpoint | Permissão | Comportamento |
+| :--- | :--- | :--- |
+| `POST /api/transacoes/novo` | `FIN:TRN_CRIAR` | Aceita `Idempotency-Key`. Suporta `walletId` (ou carteira padrão) **ou** `creditCardId` (somente `Despesa`). Se `creditCardId` for informado, zera `WalletId`, aloca via `IInvoiceAllocationService` e recalcula faturas. Se parcelado legado (`isRecurring && parcelas >= 2`), cria também o `InstallmentPlan` vinculado. |
+| `PATCH /api/transacoes/{id}/settle` | `FIN:TRN_EDITAR` | Transiciona `Pending -> Settled` e marca o `InstallmentPlan` associado como `Completed` quando todas as parcelas estiverem efetivadas. |
+| `POST /api/transacoes/refund` | `FIN:TRN_CRIAR` | Exige `original.Nature == Expense` e valida saldo estornável (`alreadyRefunded + amount <= original.Valor`). Se a compra original for de cartão (`original.InvoiceId != null`), aloca o estorno na fatura original (se `Open`) ou na fatura aberta atual do cartão e recalcula o total (sem inflar saldo em caixa). |
+| `PUT /api/transacoes/{id}` | `FIN:TRN_EDITAR` | Bloqueia edição de `InvoiceSettlement` e de lançamentos em faturas fechadas/pagas. Atualiza `Competence`, preserva alocação em faturas ao regenerar parcelas e recalcula todas as faturas afetadas. |
+| `DELETE /api/transacoes/{id}` | `FIN:TRN_EXCLUIR` | Bloqueia exclusão de `InvoiceSettlement`, parcelas filhas individuais e lançamentos em faturas fechadas/pagas. Recalcula todas as faturas afetadas e remove `InstallmentPlan` vazio. |
 
-### 4.1 Criação de Transação Única, Recorrente ou Parcelada (`POST /api/transacoes/novo`)
+---
 
-Permissão requerida: `FIN:TRN_CRIAR`.
+## 5. Fluxo de Parcelamentos (`/api/installments`)
 
 ```mermaid
 flowchart TD
-    A["POST /api/transacoes/novo"] --> B["Define UserId, CreatedAt = UtcNow e DataMovimentacao em UTC"]
-    B --> C{"IsRecurring == true?"}
-    C -- Não --> D["Salva Transação Única no banco"]
-    C -- Sim --> E{"Type?"}
-    E -- "Renda (0)" --> F["Define RecorrenciaType = Mensalmente e RecorrenciaEndDate = +11 meses"]
-    F --> G["Salva Transação Base + Gera 11 transações filhas (meses +1 a +11) com ParentTransactionId = base.Id"]
-    E -- "Despesa (1)" --> H["Salva Transação Base"]
-    H --> I{"Parcelas >= 2?"}
-    I -- Não --> J["Notifica erro: Parcelas deve ser no mínimo 2"]
-    I -- Sim --> K["Divide Valor / Parcelas (Round 2 casas)"]
-    K --> L["Atualiza base para 'Titulo (1/N)' e ParcelaAtual = 1"]
-    L --> M["Gera e salva parcelas 2..N nos meses seguintes com ParentTransactionId = base.Id"]
+    A["POST /api/installments"] --> B["ICategoryValidator (Despesa ativa)"]
+    B --> C{"CreditCardId informado?"}
+    C -- Sim --> D["Valida cartão ativo\nWalletId = null"]
+    C -- Não --> E["IWalletResolver\n(Carteira informada ou Padrão)"]
+    D --> F["InstallmentPlan.GenerateInstallments\n(rateio exato de centavos na 1ª parcela)"]
+    E --> F
+    F --> G["IUnitOfWork.ExecuteInTransactionAsync"]
+    G --> H{"Cartão?"}
+    H -- Sim --> I["AllocateSequentialAsync (BillingCycle 1..N)\n+ RecalculateInvoicesAsync"]
+    H -- Não --> J["Salva Plan + Parcelas na Carteira"]
 ```
 
-> **Nota sobre o payload de entrada:**
-> - Na branch `main`, o endpoint recebe `TransactionRequest` (`type`, `description`, `amount`, `categoryId`, `transactionDate`, `isRecurring`, `parcelas`) e converte para `Transacao` via `ToDomain()`.
-> - Na branch `preview-prod`, o endpoint recebe `Transacao` diretamente (`type`, `titulo`, `valor`, `categoriaId`, `dataMovimentacao`, `isRecurring`, `parcelas`).
-
-### 4.2 Atualização de Transação (`PUT /api/transacoes/{id}`)
-
-Permissão requerida: `FIN:TRN_EDITAR`.
-
-`TransactionService.UpdateTransactionAsync` valida se a transação pertence ao `userId` e trata 4 cenários:
-1. **Era recorrente/parcelada e deixou de ser (`existente.IsRecurring && !dto.IsRecurring`):**
-   - Executa `TransformaRecorrenciaEmUnica`: remove todas as transações filhas (`ParentTransactionId == existente.Id`), limpa metadados de recorrência e, caso fosse despesa parcelada (`Parcelas > 1`), recompõe o valor cheio (`Math.Round(existente.Valor * existente.Parcelas.Value, 2)`).
-2. **Era única e passou a ser recorrente/parcelada (`!existente.IsRecurring && dto.IsRecurring`):**
-   - Executa `TransformaEmRecorrente`: atualiza a transação base e gera as recorrências mensais (se `Renda`) ou parcelas (se `Despesa`).
-3. **Continua recorrente/parcelada (`existente.IsRecurring && dto.IsRecurring`):**
-   - Executa `AtualizarRecorrencia`: atualiza a base, remove todas as filhas anteriores (`RemoverRecorrencias`) e recria as 11 recorrências futuras (se `Renda`) ou as novas parcelas (se `Despesa`).
-4. **Continua única (`!existente.IsRecurring && !dto.IsRecurring`):**
-   - Atualiza `Titulo`, `Valor`, `CategoriaId` e `DataMovimentacao` (em UTC).
-
-### 4.3 Exclusão de Transação (`DELETE /api/transacoes/{id}`)
-
-Permissão requerida: `FIN:TRN_EXCLUIR`.
-1. Busca a transação e valida se `existing.UserId == usuarioId`.
-2. Se `existing.IsRecurring == true`, remove todas as transações filhas (`GetByParentTransactionId` -> `RemoveRangeAsync`).
-3. Remove a transação principal.
-
-### 4.4 Consultas de Transações, Saldo Total e Comparativo Mensal
-
-| Endpoint | Permissão | Regra de Consulta |
-| :--- | :--- | :--- |
-| `GET /api/transacoes/saldo` | `FIN:TRN_LER` | Calcula o início do próximo mês em UTC (`new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1)`) e soma no banco todas as transações do usuário com `DataMovimentacao <= inicioProximoMes` (`+Valor` para `Renda`, `-Valor` para `Despesa`), atendida via Covering Index `IX_Transactions_UserId_DataMovimentacao INCLUDE ("Type", "Valor")`. |
-| `GET /api/transacoes/periodo` | `FIN:TRN_LER` | Requer `startDate` e `endDate` (`start <= end`). Aplica limites UTC determinísticos via `DateTime.SpecifyKind(..., DateTimeKind.Utc)`, consulta com `AsNoTracking` + `AsSplitQuery`, ordenada por `DataMovimentacao DESC, CreatedAt DESC` com `Categoria`, `Icone` e `Cor` resolvidos. |
-| `GET /api/transacoes/saldo-mes` | `FIN:TRN_LER` | Requer `startDate` e `endDate` (`start <= end`). Limites UTC via `DateTime.SpecifyKind(..., DateTimeKind.Utc)`. Agrupa transações do período por `{ Year, Month }` no PostgreSQL e retorna lista de `SaldoMensalDTO` (`Mes`, `Receita`, `Despesa`) ordenada cronologicamente. |
-| `GET /api/transacoes/{id}` | `FIN:TRN_LER` | Retorna uma transação específica (`AsNoTracking` + `AsSplitQuery`) validando `transacao.UserId == userId`. |
-| `GET /api/transacoes` | `FIN:TRN_LER` | Lista transações do usuário autenticado de forma **paginada** (`?page=1&pageSize=50`, máx. `200`), retornando `PagedResultDTO<TransacaoDTO>` (`items`, `page`, `pageSize`, `totalCount`, `totalPages`) com `AsNoTracking`, `AsSplitQuery` e `Categoria`/`Icone`/`Cor` completos. |
-| `GET /api/transacoes/health` | `[AllowAnonymous]` | Health check simples que retorna `200 OK`. |
+- `GET /api/installments?status=active|completed|all&competence=YYYY-MM`: para planos em cartão, a conclusão é calculada pelas faturas pagas (`Invoice.Status == Paid`), não apenas pelo status `Settled` da compra.
+- `DELETE /api/installments/{id}`: bloqueia se houver parcela em fatura fechada/paga e recalcula todas as faturas afetadas após remover as parcelas.
 
 ---
 
-## 5. Fluxo de Perfil do Usuário (`/api/usuarios`)
+## 6. Fluxo de Recorrências, Assinaturas e HostedService (`/api/recurrences`)
 
-- **`GET /api/usuarios`** (`[ClaimsAuthorize("permission", "FIN:TRN_LER")]`):
-  - Extrai `UsuarioId` do token JWT via `IUser` (`MainController`).
-  - Chama `UsuarioService.BuscarUsuarioPorIdAsync(UsuarioId)` -> `UsuarioRepository.GetUsuarioByIdAsync`.
-  - Retorna `ResponseSuccessDTO<UsuarioDTO>` (`{ id, nome, email }`) ou `400 Bad Request` caso não encontrado.
+- **Criação e Edição (`POST` / `PUT`):** suportam `WalletId` ou `CreditCardId` (somente `Despesa`), com `Frequency` (`Weekly`..`Annual`) e `DayRule` (`FixedDay`, `NthBusinessDay`, `LastBusinessDay`). `UpdateAsync` preserva/troca `CreditCardId` sem contaminar `WalletId`.
+- **Materialização Idempotente (`RecurrenceGenerationHostedService`):** executa a cada 6 horas verificando `ExistsCycleTransactionAsync(rule.Id, competence)` (protegido por `UX_Transactions_RecurrenceRuleId_Competence`). Se a regra apontar para um cartão arquivado, registra warning e ignora o ciclo sem criar transação órfã.
+- **Painel de Assinaturas (`GET /api/recurrences/subscriptions-summary`):** consolida despesas recorrentes ativas (carteira e cartão), normalizando `MonthlyEquivalent`, `AnnualizedAmount`, `NextDueDate`, `CreditCardName` e `WalletName`.
+
+---
+
+## 7. Motor de Cartões e Faturas (`/api/cards` e `/api/invoices`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open: Compra alocada via BillingCycle
+    Open --> Closed: Hoje > ClosingDate (ou CarryOver)
+    Open --> PartiallyPaid: Pagamento parcial
+    Open --> Paid: Pagamento integral
+    Closed --> PartiallyPaid: Pagamento parcial
+    Closed --> Paid: Pagamento integral
+    Closed --> Overdue: Hoje > DueDate e RemainingBalance > 0
+    PartiallyPaid --> Paid: Quitação do saldo
+    PartiallyPaid --> Closed: CarryOver para próxima fatura
+```
+
+| Operação | Endpoint | Regras e Invariantes |
+| :--- | :--- | :--- |
+| **Pagamento** | `POST /api/invoices/{id}/pay` | Atômico via `IUnitOfWork`: cria `Transacao` (`InvoiceSettlement`) na carteira, cria `InvoicePayment`, atualiza `PaidAmount` e transiciona para `Paid` ou `PartiallyPaid`. |
+| **Transporte de Saldo** | `POST /api/invoices/{id}/carry-over` | Extrai `RemainingBalance`, fecha a fatura atual (`Closed`, `PaidAmount = NetDueAmount` para evitar dupla contagem no limite comprometido) e soma em `CarriedOverAmount` da próxima fatura. |
+| **Estorno na Fatura** | `POST /api/invoices/{id}/refund` | Bloqueia fatura já `Paid`, valida categoria de despesa ativa, cria `Transacao` (`Nature = Refund`) na fatura e recalcula `TotalAmount`. |
+| **Antecipação de Parcelas** | `POST /api/invoices/{id}/anticipate` | Exige fatura destino `Open`, todas as parcelas de `Nature == Expense`, pertencentes ao **mesmo cartão**, em faturas **futuras `Open`** (`source.Competence > target.Competence`), desconto `<= soma`, e categoria de desconto válida. Move as parcelas, lança desconto opcional (`Refund`) e recalcula todas as faturas afetadas. |

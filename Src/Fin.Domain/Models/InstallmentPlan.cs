@@ -14,6 +14,7 @@ public class InstallmentPlan : Entity
     public string? WalletId { get; set; }
     public Wallet? Wallet { get; set; }
     public string? CreditCardId { get; set; }
+    public CreditCard? CreditCard { get; set; }
     public InstallmentPlanStatus Status { get; set; } = InstallmentPlanStatus.Active;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
@@ -22,14 +23,12 @@ public class InstallmentPlan : Entity
 
     public IReadOnlyList<Transacao> GenerateInstallments(
         TransactionStatus firstInstallmentStatus = TransactionStatus.Settled,
-        EntryOrigin origin = EntryOrigin.ManualWeb,
-        IEnumerable<string>? tagIds = null)
+        EntryOrigin origin = EntryOrigin.ManualWeb)
     {
         var values = Transacao.CalcularValoresParcelas(TotalAmount, TotalInstallments);
         var baseTitle = Transacao.ExtrairTituloBaseParcela(OriginalDescription);
         var startUtc = DateTime.SpecifyKind(StartDate, DateTimeKind.Utc);
         var now = DateTime.UtcNow;
-        var tagList = tagIds?.Distinct().ToList() ?? new List<string>();
 
         var result = new List<Transacao>(TotalInstallments);
         for (var i = 0; i < TotalInstallments; i++)
@@ -58,9 +57,6 @@ public class InstallmentPlan : Entity
                 CreatedAt = now,
                 UpdatedAt = now
             };
-
-            foreach (var tagId in tagList)
-                tx.TransactionTags.Add(new TransactionTag { TransactionId = tx.Id, TagId = tagId });
 
             result.Add(tx);
         }

@@ -103,10 +103,9 @@ public class Phase0DomainAndServicesTests
         var walletRepo = new WalletRepository(context);
         var txRepo = new TransacaoRepository(context);
         var catRepo = new CategoriaRepository(context);
-        var tagRepo = new TagRepository(context);
         var uow = new UnitOfWork(context, new Notificador());
         var notificador = new Notificador();
-        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, tagRepo);
+        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo);
 
         var today = DateTime.UtcNow.Date;
 
@@ -165,10 +164,9 @@ public class Phase0DomainAndServicesTests
         var walletRepo = new WalletRepository(context);
         var txRepo = new TransacaoRepository(context);
         var catRepo = new CategoriaRepository(context);
-        var tagRepo = new TagRepository(context);
         var notificador = new Notificador();
         var uow = new UnitOfWork(context, notificador);
-        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, tagRepo);
+        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo);
 
         var today = DateTime.UtcNow.Date;
         var expense = await txService.CreateTransactionAsync(new TransactionRequest
@@ -222,10 +220,9 @@ public class Phase0DomainAndServicesTests
         var walletRepo = new WalletRepository(context);
         var txRepo = new TransacaoRepository(context);
         var catRepo = new CategoriaRepository(context);
-        var tagRepo = new TagRepository(context);
         var notificador = new Notificador();
         var uow = new UnitOfWork(context, notificador);
-        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, tagRepo);
+        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo);
 
         var req = new TransactionRequest
         {
@@ -313,10 +310,9 @@ public class Phase0DomainAndServicesTests
         var txRepo = new TransacaoRepository(context);
         var catRepo = new CategoriaRepository(context);
         var walletRepo = new WalletRepository(context);
-        var tagRepo = new TagRepository(context);
         var notificador = new Notificador();
         var uow = new UnitOfWork(context, notificador);
-        var service = new InstallmentService(planRepo, txRepo, catRepo, walletRepo, tagRepo, uow, notificador);
+        var service = new InstallmentService(planRepo, txRepo, catRepo, walletRepo, uow, notificador);
 
         var plan = await service.CreateAsync(new CreateInstallmentPlanRequest
         {
@@ -346,32 +342,6 @@ public class Phase0DomainAndServicesTests
     }
 
     [Fact]
-    public async Task TagService_ShouldNormalizeAccentsAndPreventDuplicates()
-    {
-        var (context, conn) = CreateSqliteContext();
-        await using var _ = conn;
-        await using var __ = context;
-
-        var (user, _, _) = await SeedBaseAsync(context);
-        var tagRepo = new TagRepository(context);
-        var notificador = new Notificador();
-        var service = new TagService(tagRepo, notificador);
-
-        var created = await service.CreateAsync(new CreateTagRequest { Name = "Viágem 2026" }, user.Id);
-        Assert.NotNull(created);
-
-        // Case & accent insensitive duplicate must be rejected
-        var dup = await service.CreateAsync(new CreateTagRequest { Name = "viagem 2026" }, user.Id);
-        Assert.Null(dup);
-        Assert.True(notificador.TemNotificacao());
-
-        // Search without accent finds tag
-        var found = await service.ListAsync(user.Id, "viagem");
-        Assert.Single(found);
-        Assert.Equal(created!.Id, found[0].Id);
-    }
-
-    [Fact]
     public async Task InstallmentService_ShouldFilterByStatusAndCompetence_AndAutoCompleteOnLastSettle()
     {
         var (context, conn) = CreateSqliteContext();
@@ -383,12 +353,11 @@ public class Phase0DomainAndServicesTests
         var txRepo = new TransacaoRepository(context);
         var catRepo = new CategoriaRepository(context);
         var walletRepo = new WalletRepository(context);
-        var tagRepo = new TagRepository(context);
         var notificador = new Notificador();
         var uow = new UnitOfWork(context, notificador);
 
-        var instService = new InstallmentService(planRepo, txRepo, catRepo, walletRepo, tagRepo, uow, notificador);
-        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, tagRepo, planRepo);
+        var instService = new InstallmentService(planRepo, txRepo, catRepo, walletRepo, uow, notificador);
+        var txService = new TransactionService(txRepo, catRepo, uow, notificador, CreateMapper(), null, walletRepo, installmentPlanRepository: planRepo);
 
         var plan = await instService.CreateAsync(new CreateInstallmentPlanRequest
         {
@@ -420,5 +389,30 @@ public class Phase0DomainAndServicesTests
         var byCompetence = await instService.ListAsync(user.Id, status: null, competence: "2026-12");
         Assert.Single(byCompetence);
         Assert.Equal(2, byCompetence[0].CompetenceInstallmentNumber);
+    }
+
+    [Fact]
+    public async Task RecurrenceService_GetProjection_ShouldRejectRangeExceedingFiveYears()
+    {
+        var (context, conn) = CreateSqliteContext();
+        await using var _ = conn;
+        await using var __ = context;
+
+        var (user, _, _) = await SeedBaseAsync(context);
+        var ruleRepo = new RecurrenceRuleRepository(context);
+        var txRepo = new TransacaoRepository(context);
+        var catRepo = new CategoriaRepository(context);
+        var walletRepo = new WalletRepository(context);
+        var notificador = new Notificador();
+        var uow = new UnitOfWork(context, notificador);
+        var service = new RecurrenceService(ruleRepo, txRepo, catRepo, walletRepo, uow, notificador);
+
+        var result = await service.GetProjectionAsync(
+            user.Id,
+            new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            new DateTime(2035, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        Assert.Empty(result);
+        Assert.True(notificador.TemNotificacao());
     }
 }

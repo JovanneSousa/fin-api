@@ -2,6 +2,7 @@
 using Fin.Infra.Notificacoes;
 using Fin.Infra.Repositories;
 using Fin.Application.Services;
+using Fin.Application.Services.Shared;
 using Fin.Application.Interfaces;
 using Fin.Application.Interfaces.Repositories;
 using Fin.Application.Interfaces.Services;
@@ -17,18 +18,23 @@ namespace Fin.Api.Configuration
         {
             services.AddMemoryCache();
             services.AddScoped<IUnitOfWork, UnitOfWork>();
+            services.AddScoped<ICategoryValidator, CategoryValidator>();
+            services.AddScoped<IWalletResolver, WalletResolver>();
+            services.AddScoped<IInvoiceAllocationService, InvoiceAllocationService>();
             services.AddScoped<ITransacaoRepository, TransacaoRepository>();
             services.AddScoped<ITransacaoService, TransactionService>();
             services.AddScoped<ICategoriaRepository, CategoriaRepository>();
             services.AddScoped<ICategoriaService, CategoriaService>();
             services.AddScoped<IWalletRepository, WalletRepository>();
             services.AddScoped<IWalletService, WalletService>();
-            services.AddScoped<ITagRepository, TagRepository>();
-            services.AddScoped<ITagService, TagService>();
             services.AddScoped<IInstallmentPlanRepository, InstallmentPlanRepository>();
             services.AddScoped<IInstallmentService, InstallmentService>();
             services.AddScoped<IRecurrenceRuleRepository, RecurrenceRuleRepository>();
             services.AddScoped<IRecurrenceService, RecurrenceService>();
+            services.AddScoped<ICreditCardRepository, CreditCardRepository>();
+            services.AddScoped<ICreditCardService, CreditCardService>();
+            services.AddScoped<IInvoiceRepository, InvoiceRepository>();
+            services.AddScoped<IInvoiceService, InvoiceService>();
             services.AddScoped<INotificador, Notificador>();
             services.AddScoped<IUser, AspNetUser>();
             services.AddScoped<IUsuarioRepository, UsuarioRepository>();

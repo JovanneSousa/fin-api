@@ -3,9 +3,11 @@ using Fin.Application.Interfaces;
 using Fin.Application.Interfaces.Repositories;
 using Fin.Application.Interfaces.Services;
 using Fin.Application.Notificacoes;
+using Fin.Application.Services.Shared;
 using Fin.Domain.Enums;
 using Fin.Domain.Models;
 using Fin.Domain.Validations;
+using Fin.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
 
 namespace Fin.Application.Services;
@@ -14,9 +16,11 @@ public class RecurrenceService : BaseService, IRecurrenceService
 {
     private readonly IRecurrenceRuleRepository _ruleRepository;
     private readonly ITransacaoRepository _transacaoRepository;
-    private readonly ICategoriaRepository _categoriaRepository;
-    private readonly IWalletRepository _walletRepository;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ICreditCardRepository? _creditCardRepository;
+    private readonly IInvoiceRepository? _invoiceRepository;
+    private readonly ICategoryValidator _categoryValidator;
+    private readonly IWalletResolver _walletResolver;
 
     public RecurrenceService(
         IRecurrenceRuleRepository ruleRepository,
@@ -25,14 +29,20 @@ public class RecurrenceService : BaseService, IRecurrenceService
         IWalletRepository walletRepository,
         IUnitOfWork unitOfWork,
         INotificador notificador,
-        ILogger<RecurrenceService>? logger = null)
+        ILogger<RecurrenceService>? logger = null,
+        ICreditCardRepository? creditCardRepository = null,
+        IInvoiceRepository? invoiceRepository = null,
+        ICategoryValidator? categoryValidator = null,
+        IWalletResolver? walletResolver = null)
         : base(notificador, logger)
     {
         _ruleRepository = ruleRepository;
         _transacaoRepository = transacaoRepository;
-        _categoriaRepository = categoriaRepository;
-        _walletRepository = walletRepository;
         _unitOfWork = unitOfWork;
+        _creditCardRepository = creditCardRepository;
+        _invoiceRepository = invoiceRepository;
+        _categoryValidator = categoryValidator ?? new CategoryValidator(categoriaRepository, notificador);
+        _walletResolver = walletResolver ?? new WalletResolver(walletRepository, notificador);
     }
 
     public async Task<IReadOnlyList<RecurrenceRuleResponse>> ListAsync(string userId, CancellationToken ct = default)
@@ -44,11 +54,78 @@ public class RecurrenceService : BaseService, IRecurrenceService
         return rules.Select(r => ToResponse(r)).ToList();
     }
 
+    public async Task<SubscriptionsSummaryResponse> GetSubscriptionsSummaryAsync(string userId, CancellationToken ct = default)
+    {
+        var rules = await ExecuteAsync(async () => await _ruleRepository.GetByUserIdAsync(userId, ct));
+        if (rules is null)
+            return new SubscriptionsSummaryResponse();
+
+        var today = DateTime.UtcNow.Date;
+        var horizon = today.AddMonths(12);
+        var activeExpenses = rules
+            .Where(r => r.Status == RecurrenceStatus.Active && r.Type == TransacaoType.Despesa)
+            .ToList();
+
+        var items = new List<SubscriptionItemSummaryResponse>(activeExpenses.Count);
+        foreach (var rule in activeExpenses)
+        {
+            var monthlyEq = NormalizeMonthlyAmount(rule.CurrentAmount, rule.Frequency);
+            var annualized = Math.Round(monthlyEq * 12m, 2);
+            var nextDue = rule.ProjectOccurrences(today, horizon).FirstOrDefault().DueDate;
+
+            items.Add(new SubscriptionItemSummaryResponse
+            {
+                RecurrenceRuleId = rule.Id,
+                Title = rule.Title,
+                CurrentAmount = rule.CurrentAmount,
+                MonthlyEquivalent = monthlyEq,
+                AnnualizedAmount = annualized,
+                Frequency = rule.Frequency,
+                CategoryId = rule.CategoryId,
+                CategoryName = rule.Category?.Name,
+                CreditCardId = rule.CreditCardId,
+                CreditCardName = rule.CreditCard?.Nickname ?? rule.CreditCard?.Name,
+                WalletId = rule.WalletId,
+                WalletName = rule.Wallet?.Nickname ?? rule.Wallet?.Name,
+                NextDueDate = nextDue == default ? null : nextDue
+            });
+        }
+
+        return new SubscriptionsSummaryResponse
+        {
+            ActiveCount = items.Count,
+            MonthlyTotal = Math.Round(items.Sum(i => i.MonthlyEquivalent), 2),
+            AnnualizedTotal = Math.Round(items.Sum(i => i.AnnualizedAmount), 2),
+            Items = items.OrderBy(i => i.NextDueDate ?? DateTime.MaxValue).ThenBy(i => i.Title).ToList()
+        };
+    }
+
+    private static decimal NormalizeMonthlyAmount(decimal amount, RecurrenceFrequency frequency)
+    {
+        var raw = frequency switch
+        {
+            RecurrenceFrequency.Weekly => amount * 52m / 12m,
+            RecurrenceFrequency.Biweekly => amount * 26m / 12m,
+            RecurrenceFrequency.Monthly => amount,
+            RecurrenceFrequency.Quarterly => amount / 3m,
+            RecurrenceFrequency.Semiannual => amount / 6m,
+            RecurrenceFrequency.Annual => amount / 12m,
+            _ => amount
+        };
+        return Math.Round(raw, 2);
+    }
+
+    private const int MaxProjectionDays = 366 * 5;
+
     public async Task<IReadOnlyList<RecurrenceProjectionItemResponse>> GetProjectionAsync(
         string userId, DateTime startDate, DateTime endDate, CancellationToken ct = default)
     {
         if (startDate > endDate)
             return RetornaErroProcessamento<IReadOnlyList<RecurrenceProjectionItemResponse>>("A data de fim deve ser maior ou igual à data de início!")
+                   ?? Array.Empty<RecurrenceProjectionItemResponse>();
+
+        if ((endDate.Date - startDate.Date).TotalDays > MaxProjectionDays)
+            return RetornaErroProcessamento<IReadOnlyList<RecurrenceProjectionItemResponse>>("O período máximo de projeção é de 5 anos!")
                    ?? Array.Empty<RecurrenceProjectionItemResponse>();
 
         var rules = await ExecuteAsync(async () => await _ruleRepository.GetByUserIdAsync(userId, ct));
@@ -69,7 +146,8 @@ public class RecurrenceService : BaseService, IRecurrenceService
                     DueDate = dueDate,
                     Competence = competence,
                     CategoryId = rule.CategoryId,
-                    WalletId = rule.WalletId
+                    WalletId = rule.WalletId,
+                    CreditCardId = rule.CreditCardId
                 });
             }
         }
@@ -79,16 +157,32 @@ public class RecurrenceService : BaseService, IRecurrenceService
 
     public async Task<RecurrenceRuleResponse?> CreateAsync(CreateRecurrenceRuleRequest request, string userId, CancellationToken ct = default)
     {
-        var categoria = await ExecuteAsync(async () => await _categoriaRepository.GetByIdAsync(request.CategoryId, userId, asNoTracking: true));
-        if (categoria is null || (!categoria.IsDefault && categoria.UserId != userId))
-            return RetornaErroProcessamento<RecurrenceRuleResponse>("Categoria inválida ou sem permissão!");
-
-        if (categoria.Type != request.Type)
-            return RetornaErroProcessamento<RecurrenceRuleResponse>("Tipo da categoria incompatível com o tipo da recorrência!");
-
-        var walletId = await ResolveWalletIdAsync(request.WalletId, userId, ct);
-        if (walletId is null && _notificador.TemNotificacao())
+        var categoria = await _categoryValidator.ValidateAsync(request.CategoryId, userId, request.Type, ct: ct);
+        if (categoria is null)
             return null;
+
+        string? walletId = null;
+        string? creditCardId = null;
+        if (!string.IsNullOrWhiteSpace(request.CreditCardId))
+        {
+            if (request.Type != TransacaoType.Despesa)
+                return RetornaErroProcessamento<RecurrenceRuleResponse>("Assinatura em cartão de crédito deve ser do tipo Despesa!");
+
+            if (_creditCardRepository is null)
+                return RetornaErroProcessamento<RecurrenceRuleResponse>("Módulo de cartões não configurado!");
+
+            var card = await ExecuteAsync(async () => await _creditCardRepository.GetByIdAsync(request.CreditCardId, userId, asNoTracking: true, ct));
+            if (card is null || !card.IsActive)
+                return RetornaErroProcessamento<RecurrenceRuleResponse>("Cartão de crédito inválido!");
+
+            creditCardId = card.Id;
+        }
+        else
+        {
+            walletId = await ResolveWalletIdAsync(request.WalletId, userId, ct);
+            if (walletId is null && _notificador.TemNotificacao())
+                return null;
+        }
 
         var now = DateTime.UtcNow;
         var rule = new RecurrenceRule
@@ -103,6 +197,7 @@ public class RecurrenceService : BaseService, IRecurrenceService
             AutoSettle = request.AutoSettle,
             CategoryId = categoria.Id,
             WalletId = walletId,
+            CreditCardId = creditCardId,
             Status = RecurrenceStatus.Active,
             StartDate = DateTime.SpecifyKind(request.StartDate, DateTimeKind.Utc),
             EndDate = request.EndDate.HasValue ? DateTime.SpecifyKind(request.EndDate.Value, DateTimeKind.Utc) : null,
@@ -131,13 +226,36 @@ public class RecurrenceService : BaseService, IRecurrenceService
         if (rule is null)
             return RetornaErroProcessamento<RecurrenceRuleResponse>("Regra de recorrência não encontrada!");
 
-        var categoria = await ExecuteAsync(async () => await _categoriaRepository.GetByIdAsync(request.CategoryId, userId, asNoTracking: true));
-        if (categoria is null || (!categoria.IsDefault && categoria.UserId != userId) || categoria.Type != rule.Type)
-            return RetornaErroProcessamento<RecurrenceRuleResponse>("Categoria inválida para esta recorrência!");
-
-        var walletId = await ResolveWalletIdAsync(request.WalletId ?? rule.WalletId, userId, ct);
-        if (walletId is null && _notificador.TemNotificacao())
+        var categoria = await _categoryValidator.ValidateAsync(request.CategoryId, userId, rule.Type, rule.CategoryId, ct);
+        if (categoria is null)
             return null;
+
+        string? walletId = null;
+        string? creditCardId = null;
+        var targetCardId = !string.IsNullOrWhiteSpace(request.CreditCardId)
+            ? request.CreditCardId
+            : (string.IsNullOrWhiteSpace(request.WalletId) ? rule.CreditCardId : null);
+
+        if (!string.IsNullOrWhiteSpace(targetCardId))
+        {
+            if (rule.Type != TransacaoType.Despesa)
+                return RetornaErroProcessamento<RecurrenceRuleResponse>("Assinatura em cartão de crédito deve ser do tipo Despesa!");
+
+            if (_creditCardRepository is null)
+                return RetornaErroProcessamento<RecurrenceRuleResponse>("Módulo de cartões não configurado!");
+
+            var card = await ExecuteAsync(async () => await _creditCardRepository.GetByIdAsync(targetCardId, userId, asNoTracking: true, ct));
+            if (card is null || !card.IsActive)
+                return RetornaErroProcessamento<RecurrenceRuleResponse>("Cartão de crédito inválido!");
+
+            creditCardId = card.Id;
+        }
+        else
+        {
+            walletId = await ResolveWalletIdAsync(request.WalletId ?? rule.WalletId, userId, ct);
+            if (walletId is null && _notificador.TemNotificacao())
+                return null;
+        }
 
         rule.Title = request.Title.Trim();
         rule.Frequency = request.Frequency;
@@ -146,6 +264,7 @@ public class RecurrenceService : BaseService, IRecurrenceService
         rule.AutoSettle = request.AutoSettle;
         rule.CategoryId = categoria.Id;
         rule.WalletId = walletId;
+        rule.CreditCardId = creditCardId;
         rule.EndDate = request.EndDate.HasValue ? DateTime.SpecifyKind(request.EndDate.Value, DateTimeKind.Utc) : null;
         rule.UpdatedAt = DateTime.UtcNow;
 
@@ -271,8 +390,37 @@ public class RecurrenceService : BaseService, IRecurrenceService
                 continue;
 
             var tx = rule.CreateCycleTransaction(dueDate, competence, utcNow);
+            Invoice? cardInvoice = null;
+            if (!string.IsNullOrWhiteSpace(rule.CreditCardId))
+            {
+                if (_creditCardRepository is null || _invoiceRepository is null)
+                    continue;
+
+                var card = await ExecuteAsync(async () => await _creditCardRepository.GetByIdAsync(rule.CreditCardId, rule.UserId, asNoTracking: true, ct));
+                if (card is null || !card.IsActive)
+                {
+                    _logger?.LogWarning(
+                        "Recorrência {RecurrenceRuleId} ignorada na competência {Competence}: cartão inativo ou inexistente",
+                        rule.Id, competence);
+                    continue;
+                }
+
+                var cycle = BillingCycle.ResolveForPurchase(dueDate, card.ClosingDay, card.DueDay);
+                cardInvoice = await ExecuteAsync(async () => await _invoiceRepository.GetOrCreateForCycleAsync(card, cycle, ct));
+                tx.WalletId = null;
+                tx.InvoiceId = cardInvoice.Id;
+                tx.Status = TransactionStatus.Settled;
+            }
+
             if (await ExecuteAsync(async () => await _transacaoRepository.AddAsync(tx)))
             {
+                if (cardInvoice is not null && _invoiceRepository is not null)
+                {
+                    var invItems = await ExecuteAsync(async () => await _invoiceRepository.GetTransactionsByInvoiceIdAsync(cardInvoice.Id, ct));
+                    cardInvoice.RecalculateTotal(invItems);
+                    await ExecuteAsync(async () => await _invoiceRepository.UpdateAsync(cardInvoice, ct));
+                }
+
                 rule.LastGeneratedCompetence = competence;
                 rule.UpdatedAt = utcNow;
                 await ExecuteAsync(async () => await _ruleRepository.UpdateAsync(rule, ct));
@@ -283,21 +431,8 @@ public class RecurrenceService : BaseService, IRecurrenceService
         return created;
     }
 
-    private async Task<string?> ResolveWalletIdAsync(string? requestedWalletId, string userId, CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(requestedWalletId))
-        {
-            await ExecuteAsync(async () => await _walletRepository.EnsureDefaultWalletAsync(userId, ct));
-            var defaultWallet = await ExecuteAsync(async () => await _walletRepository.GetDefaultByUserIdAsync(userId, asNoTracking: true, ct));
-            return defaultWallet?.Id;
-        }
-
-        var wallet = await ExecuteAsync(async () => await _walletRepository.GetByIdAsync(requestedWalletId, userId, asNoTracking: true, ct));
-        if (wallet is null || !wallet.IsActive)
-            return RetornaErroProcessamento<string>("Carteira inválida!");
-
-        return wallet.Id;
-    }
+    private Task<string?> ResolveWalletIdAsync(string? requestedWalletId, string userId, CancellationToken ct)
+        => _walletResolver.ResolveActiveWalletIdAsync(requestedWalletId, userId, requireResult: false, ct);
 
     private static RecurrenceRuleResponse ToResponse(RecurrenceRule rule, string? categoryNameOverride = null) => new()
     {
@@ -312,6 +447,8 @@ public class RecurrenceService : BaseService, IRecurrenceService
         CategoryId = rule.CategoryId,
         CategoryName = categoryNameOverride ?? rule.Category?.Name,
         WalletId = rule.WalletId,
+        CreditCardId = rule.CreditCardId,
+        CreditCardName = rule.CreditCard?.Nickname ?? rule.CreditCard?.Name,
         Status = rule.Status,
         StartDate = rule.StartDate,
         EndDate = rule.EndDate,

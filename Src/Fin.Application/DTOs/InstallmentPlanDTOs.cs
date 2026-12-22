@@ -17,6 +17,8 @@ public class InstallmentPlanResponse
     public string CategoryId { get; set; } = string.Empty;
     public string? CategoryName { get; set; }
     public string? WalletId { get; set; }
+    public string? CreditCardId { get; set; }
+    public string? CreditCardName { get; set; }
     public InstallmentPlanStatus Status { get; set; }
     public DateTime CreatedAt { get; set; }
 }
@@ -40,7 +42,7 @@ public record CreateInstallmentPlanRequest
     public DateTime StartDate { get; set; }
 
     public string? WalletId { get; set; }
+    public string? CreditCardId { get; set; }
     public TransactionStatus FirstInstallmentStatus { get; set; } = TransactionStatus.Settled;
     public EntryOrigin Origin { get; set; } = EntryOrigin.ManualWeb;
-    public List<string>? TagIds { get; set; }
 }
