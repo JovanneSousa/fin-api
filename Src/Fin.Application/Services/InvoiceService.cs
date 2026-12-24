@@ -278,11 +278,9 @@ public class InvoiceService : BaseService, IInvoiceService
             if (!await ExecuteAsync(async () => await _invoiceRepository.RemovePaymentAsync(payment, ct)))
                 return RetornaErroProcessamento<InvoiceResponse>("Falha ao remover pagamento da fatura!");
 
-            if (settlementTx is not null)
-            {
-                if (!await ExecuteAsync(async () => await _transacaoRepository.DeleteAsync(settlementTx)))
-                    return RetornaErroProcessamento<InvoiceResponse>("Falha ao remover transação de liquidação da fatura!");
-            }
+            if (settlementTx is not null &&
+                !await ExecuteAsync(async () => await _transacaoRepository.DeleteAsync(settlementTx)))
+                return RetornaErroProcessamento<InvoiceResponse>("Falha ao remover transação de liquidação da fatura!");
 
             invoice.AdjustPayment(cancelledAmount, 0m, now);
             if (!await ExecuteAsync(async () => await _invoiceRepository.UpdateAsync(invoice, ct)))
