@@ -94,14 +94,9 @@ public class Invoice : Entity
 
         PaidAmount = Math.Max(0m, PaidAmount - oldAmount + newAmount);
 
-        if (PaidAmount > 0m)
-        {
-            Status = RemainingBalance == 0m ? InvoiceStatus.Paid : InvoiceStatus.PartiallyPaid;
-        }
-        else
-        {
-            Status = InvoiceStatus.Open;
-        }
+        Status = PaidAmount > 0m
+            ? (RemainingBalance == 0m ? InvoiceStatus.Paid : InvoiceStatus.PartiallyPaid)
+            : InvoiceStatus.Open;
 
         SyncLifecycleStatus(utcNow);
         UpdatedAt = utcNow;
