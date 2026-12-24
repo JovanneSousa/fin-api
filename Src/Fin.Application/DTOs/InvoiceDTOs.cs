@@ -73,6 +73,15 @@ public record PayInvoiceRequest
     public DateTime? PaymentDate { get; set; }
 }
 
+public record UpdateInvoicePaymentRequest
+{
+    [Range(0.01, double.MaxValue)]
+    public decimal Amount { get; set; }
+
+    public string? WalletId { get; set; }
+    public DateTime? PaymentDate { get; set; }
+}
+
 public record InvoiceRefundRequest
 {
     [Required]

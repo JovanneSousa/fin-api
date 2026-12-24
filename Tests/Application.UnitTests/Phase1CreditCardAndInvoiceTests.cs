@@ -592,4 +592,193 @@ public class Phase1CreditCardAndInvoiceTests
         Assert.Equal(card.Id, updated!.CreditCardId);
         Assert.Null(updated.WalletId);
     }
+
+    [Fact]
+    public async Task BalanceSummary_ShouldDeductUnpaidInvoicesDueInHorizon_AndRemainInvariantAfterPayment()
+    {
+        var (context, conn) = CreateSqliteContext();
+        await using var _ = conn;
+        await using var __ = context;
+
+        var (user, expCat, _, wallet) = await SeedBaseAsync(context);
+        var cardRepo = new CreditCardRepository(context);
+        var invRepo = new InvoiceRepository(context);
+        var walletRepo = new WalletRepository(context);
+        var txRepo = new TransacaoRepository(context);
+        var catRepo = new CategoriaRepository(context);
+        var planRepo = new InstallmentPlanRepository(context);
+        var notificador = new Notificador();
+        var uow = new UnitOfWork(context, notificador);
+
+        var cardService = new CreditCardService(cardRepo, invRepo, walletRepo, notificador);
+        var instService = new InstallmentService(planRepo, txRepo, catRepo, walletRepo, uow, notificador, null, cardRepo, invRepo);
+        var invService = new InvoiceService(invRepo, cardRepo, walletRepo, txRepo, catRepo, uow, notificador);
+
+        // Cartão com ClosingDay=31 (melhor dia 01) e DueDay=07 (vence no mês seguinte)
+        var card = await cardService.CreateAsync(new CreateCreditCardRequest
+        {
+            Name = "Cartão X",
+            CreditLimit = 5000m,
+            ClosingDay = 31,
+            DueDay = 7,
+            DefaultWalletId = wallet.Id
+        }, user.Id);
+
+        // Compra em 01/05 em 2x de 600 (300/mês):
+        // Parcela 1/2 -> fatura 2026-05 (DueDate 07/06/2026)
+        // Parcela 2/2 -> fatura 2026-06 (DueDate 07/07/2026)
+        var plan = await instService.CreateAsync(new CreateInstallmentPlanRequest
+        {
+            Description = "Notebook",
+            TotalAmount = 600m,
+            TotalInstallments = 2,
+            StartDate = new DateTime(2026, 5, 1, 12, 0, 0, DateTimeKind.Utc),
+            CategoryId = expCat.Id,
+            CreditCardId = card!.Id
+        }, user.Id);
+        Assert.NotNull(plan);
+
+        // Horizonte fim de Maio (date = 01/06/2026): nenhuma fatura vence em Maio -> Previsto = 5000
+        var maySummary = await txRepo.GetBalanceSummaryAsync(user.Id, new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(5000m, maySummary.RealBalance);
+        Assert.Equal(0m, maySummary.PendingExpense);
+        Assert.Equal(5000m, maySummary.ProjectedBalance);
+
+        // Horizonte fim de Junho (date = 01/07/2026): fatura 2026-05 vence em 07/06 (300), 2026-06 vence em 07/07 (fora)
+        var juneSummaryBeforePay = await txRepo.GetBalanceSummaryAsync(user.Id, new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(5000m, juneSummaryBeforePay.RealBalance);
+        Assert.Equal(300m, juneSummaryBeforePay.PendingExpense);
+        Assert.Equal(4700m, juneSummaryBeforePay.ProjectedBalance);
+
+        // Pagar a fatura 2026-05 em 07/06/2026: RealBalance cai para 4700 e ProjectedBalance continua 4700
+        var mayInvoice = await invService.GetByCardAndCompetenceAsync(card.Id, user.Id, "2026-05");
+        var paid = await invService.PayAsync(mayInvoice!.Id, new PayInvoiceRequest
+        {
+            Amount = 300m,
+            PaymentDate = new DateTime(2026, 6, 7, 12, 0, 0, DateTimeKind.Utc)
+        }, user.Id);
+        Assert.NotNull(paid);
+
+        var juneSummaryAfterPay = await txRepo.GetBalanceSummaryAsync(user.Id, new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(4700m, juneSummaryAfterPay.RealBalance);
+        Assert.Equal(0m, juneSummaryAfterPay.PendingExpense);
+        Assert.Equal(4700m, juneSummaryAfterPay.ProjectedBalance);
+    }
+
+    [Fact]
+    public async Task InvoicePayment_ShouldSupportCustomDate_Update_AndCancelAtomically()
+    {
+        var (context, conn) = CreateSqliteContext();
+        await using var _ = conn;
+        await using var __ = context;
+
+        var (user, expCat, _, wallet) = await SeedBaseAsync(context);
+        var cardRepo = new CreditCardRepository(context);
+        var invRepo = new InvoiceRepository(context);
+        var walletRepo = new WalletRepository(context);
+        var txRepo = new TransacaoRepository(context);
+        var catRepo = new CategoriaRepository(context);
+        var planRepo = new InstallmentPlanRepository(context);
+        var notificador = new Notificador();
+        var uow = new UnitOfWork(context, notificador);
+
+        var cardService = new CreditCardService(cardRepo, invRepo, walletRepo, notificador);
+        var instService = new InstallmentService(planRepo, txRepo, catRepo, walletRepo, uow, notificador, null, cardRepo, invRepo);
+        var invService = new InvoiceService(invRepo, cardRepo, walletRepo, txRepo, catRepo, uow, notificador);
+
+        var card = await cardService.CreateAsync(new CreateCreditCardRequest
+        {
+            Name = "Inter",
+            CreditLimit = 3000m,
+            ClosingDay = 10,
+            DueDay = 17,
+            DefaultWalletId = wallet.Id
+        }, user.Id);
+
+        var plan = await instService.CreateAsync(new CreateInstallmentPlanRequest
+        {
+            Description = "Cadeira",
+            TotalAmount = 1000m,
+            TotalInstallments = 2,
+            StartDate = new DateTime(2026, 4, 5, 12, 0, 0, DateTimeKind.Utc),
+            CategoryId = expCat.Id,
+            CreditCardId = card!.Id
+        }, user.Id);
+        Assert.NotNull(plan);
+
+        var invoice = await invService.GetByCardAndCompetenceAsync(card.Id, user.Id, "2026-04");
+        Assert.NotNull(invoice);
+        Assert.False(string.IsNullOrWhiteSpace(invoice!.Id));
+
+        // 1. Pagar parcialmente escolhendo data customizada (15/04/2026)
+        var payDate = new DateTime(2026, 4, 15, 12, 0, 0, DateTimeKind.Utc);
+        var paidPartial = await invService.PayAsync(invoice!.Id, new PayInvoiceRequest
+        {
+            Amount = 200m,
+            PaymentDate = payDate
+        }, user.Id);
+
+        Assert.NotNull(paidPartial);
+        Assert.Equal(InvoiceStatus.PartiallyPaid, paidPartial!.Status);
+        Assert.Equal(200m, paidPartial.PaidAmount);
+        Assert.Equal(300m, paidPartial.RemainingBalance);
+        Assert.Single(paidPartial.Payments);
+        Assert.Equal(payDate, paidPartial.Payments[0].PaidAt);
+
+        var paymentId = paidPartial.Payments[0].Id;
+        var settlementTxBefore = await context.Transactions.FirstOrDefaultAsync(t => t.Nature == TransactionNature.InvoiceSettlement);
+        Assert.NotNull(settlementTxBefore);
+        Assert.Equal(200m, settlementTxBefore!.Valor);
+        Assert.Equal(payDate, settlementTxBefore.DataMovimentacao);
+        Assert.Equal("2026-04", settlementTxBefore.Competence);
+
+        // 2. Rejeitar edição que excede o saldo disponível da fatura (500)
+        var invalidUpdate = await invService.UpdatePaymentAsync(invoice.Id, paymentId, new UpdateInvoicePaymentRequest
+        {
+            Amount = 600m,
+            PaymentDate = new DateTime(2026, 4, 16, 12, 0, 0, DateTimeKind.Utc)
+        }, user.Id);
+        Assert.Null(invalidUpdate);
+        Assert.True(notificador.TemNotificacao());
+
+        // Limpa notificador com nova instância de serviço para testar edição válida
+        var cleanNotificador = new Notificador();
+        var cleanUow = new UnitOfWork(context, cleanNotificador);
+        var cleanInvService = new InvoiceService(invRepo, cardRepo, walletRepo, txRepo, catRepo, cleanUow, cleanNotificador);
+
+        var newPayDate = new DateTime(2026, 4, 16, 12, 0, 0, DateTimeKind.Utc);
+        var updated = await cleanInvService.UpdatePaymentAsync(invoice.Id, paymentId, new UpdateInvoicePaymentRequest
+        {
+            Amount = 500m,
+            PaymentDate = newPayDate
+        }, user.Id);
+
+        Assert.NotNull(updated);
+        Assert.Equal(InvoiceStatus.Paid, updated!.Status);
+        Assert.Equal(500m, updated.PaidAmount);
+        Assert.Equal(0m, updated.RemainingBalance);
+        Assert.Equal(newPayDate, updated.Payments[0].PaidAt);
+
+        var settlementTxAfterEdit = await context.Transactions.AsNoTracking().FirstOrDefaultAsync(t => t.Nature == TransactionNature.InvoiceSettlement);
+        Assert.NotNull(settlementTxAfterEdit);
+        Assert.Equal(500m, settlementTxAfterEdit!.Valor);
+        Assert.Equal(newPayDate, settlementTxAfterEdit.DataMovimentacao);
+        // Parcela 2/2 (500) segue comprometida na fatura 2026-05
+        Assert.Equal(500m, await cardRepo.GetCommittedLimitAsync(card.Id));
+
+        // 3. Cancelar pagamento -> remove InvoicePayment e SettlementTransaction, restaura saldo e limite comprometido
+        var cancelled = await cleanInvService.CancelPaymentAsync(invoice.Id, paymentId, user.Id);
+        Assert.NotNull(cancelled);
+        Assert.Empty(cancelled!.Payments);
+        Assert.Equal(0m, cancelled.PaidAmount);
+        Assert.Equal(500m, cancelled.RemainingBalance);
+        Assert.NotEqual(InvoiceStatus.Paid, cancelled.Status);
+        Assert.Null(await context.Transactions.AsNoTracking().FirstOrDefaultAsync(t => t.Nature == TransactionNature.InvoiceSettlement));
+        Assert.Equal(1000m, await cardRepo.GetCommittedLimitAsync(card.Id));
+
+        var summaryAfterCancel = await txRepo.GetBalanceSummaryAsync(user.Id, new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(5000m, summaryAfterCancel.RealBalance);
+        Assert.Equal(500m, summaryAfterCancel.PendingExpense);
+        Assert.Equal(4500m, summaryAfterCancel.ProjectedBalance);
+    }
 }
