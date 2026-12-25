@@ -130,9 +130,8 @@ public class InvoiceService : BaseService, IInvoiceService
         if (string.IsNullOrWhiteSpace(settlementCategoryId))
             return RetornaErroProcessamento<InvoiceResponse>("Nenhuma categoria disponível para registrar liquidação da fatura!");
 
-        var paidAt = request.PaymentDate.HasValue
-            ? DateTime.SpecifyKind(request.PaymentDate.Value, DateTimeKind.Utc)
-            : DateTime.UtcNow;
+        if (!TryResolvePaymentDate(request.PaymentDate, DateTime.UtcNow, out var paidAt))
+            return RetornaErroProcessamento<InvoiceResponse>("Data de pagamento inválida!");
 
         return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>
         {
@@ -171,6 +170,119 @@ public class InvoiceService : BaseService, IInvoiceService
                 return RetornaErroProcessamento<InvoiceResponse>("Falha ao registrar pagamento da fatura!");
 
             invoice.RegisterPayment(request.Amount);
+            if (!await ExecuteAsync(async () => await _invoiceRepository.UpdateAsync(invoice, ct)))
+                return RetornaErroProcessamento<InvoiceResponse>("Falha ao atualizar status da fatura!");
+
+            var reloaded = await ExecuteAsync(async () => await _invoiceRepository.GetByIdAsync(invoice.Id, userId, includeDetails: true, ct));
+            return ToResponse(reloaded ?? invoice);
+        }));
+    }
+
+    public async Task<InvoiceResponse?> UpdatePaymentAsync(
+        string invoiceId,
+        string paymentId,
+        UpdateInvoicePaymentRequest request,
+        string userId,
+        CancellationToken ct = default)
+    {
+        var invoice = await ExecuteAsync(async () => await _invoiceRepository.GetByIdAsync(invoiceId, userId, includeDetails: true, ct));
+        if (invoice is null)
+            return RetornaErroProcessamento<InvoiceResponse>("Fatura não encontrada!");
+
+        var payment = invoice.Payments.FirstOrDefault(p => p.Id == paymentId);
+        if (payment is null)
+            return RetornaErroProcessamento<InvoiceResponse>("Pagamento da fatura não encontrado!");
+
+        var maxAllowed = invoice.RemainingBalance + payment.Amount;
+        if (request.Amount <= 0m || request.Amount > maxAllowed)
+            return RetornaErroProcessamento<InvoiceResponse>(
+                $"O valor do pagamento deve estar entre 0,01 e o saldo disponível da fatura ({maxAllowed:F2})!");
+
+        if (!TryResolvePaymentDate(request.PaymentDate, payment.PaidAt, out var paidAt))
+            return RetornaErroProcessamento<InvoiceResponse>("Data de pagamento inválida!");
+
+        var requestedWalletId = string.IsNullOrWhiteSpace(request.WalletId)
+            ? payment.WalletId
+            : request.WalletId;
+
+        var resolvedWalletId = await _walletResolver.ResolveActiveWalletIdAsync(requestedWalletId, userId, requireResult: true, ct);
+        if (string.IsNullOrWhiteSpace(resolvedWalletId))
+            return null;
+
+        var oldAmount = payment.Amount;
+        var now = DateTime.UtcNow;
+
+        return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            var settlementTx = await ExecuteAsync(async () =>
+                await _transacaoRepository.GetByIdAsync(payment.SettlementTransactionId, userId));
+
+            if (settlementTx is not null && settlementTx.UserId != userId)
+                return RetornaErroProcessamento<InvoiceResponse>("Você não tem permissão para alterar a transação vinculada a este pagamento!");
+
+            payment.Amount = request.Amount;
+            payment.PaidAt = paidAt;
+            payment.WalletId = resolvedWalletId;
+
+            if (!await ExecuteAsync(async () => await _invoiceRepository.UpdatePaymentAsync(payment, ct)))
+                return RetornaErroProcessamento<InvoiceResponse>("Falha ao atualizar pagamento da fatura!");
+
+            if (settlementTx is not null)
+            {
+                settlementTx.Valor = request.Amount;
+                settlementTx.DataMovimentacao = paidAt;
+                settlementTx.Competence = Transacao.FormatCompetence(paidAt);
+                settlementTx.WalletId = resolvedWalletId;
+                settlementTx.UpdatedAt = now;
+
+                if (!await ExecuteAsync(async () => await _transacaoRepository.UpdateAsync(settlementTx)))
+                    return RetornaErroProcessamento<InvoiceResponse>("Falha ao atualizar transação de liquidação da fatura!");
+            }
+
+            invoice.AdjustPayment(oldAmount, request.Amount, now);
+            if (!await ExecuteAsync(async () => await _invoiceRepository.UpdateAsync(invoice, ct)))
+                return RetornaErroProcessamento<InvoiceResponse>("Falha ao atualizar status da fatura!");
+
+            var reloaded = await ExecuteAsync(async () => await _invoiceRepository.GetByIdAsync(invoice.Id, userId, includeDetails: true, ct));
+            return ToResponse(reloaded ?? invoice);
+        }));
+    }
+
+    public async Task<InvoiceResponse?> CancelPaymentAsync(
+        string invoiceId,
+        string paymentId,
+        string userId,
+        CancellationToken ct = default)
+    {
+        var invoice = await ExecuteAsync(async () => await _invoiceRepository.GetByIdAsync(invoiceId, userId, includeDetails: true, ct));
+        if (invoice is null)
+            return RetornaErroProcessamento<InvoiceResponse>("Fatura não encontrada!");
+
+        var payment = invoice.Payments.FirstOrDefault(p => p.Id == paymentId);
+        if (payment is null)
+            return RetornaErroProcessamento<InvoiceResponse>("Pagamento da fatura não encontrado!");
+
+        var cancelledAmount = payment.Amount;
+        var settlementTransactionId = payment.SettlementTransactionId;
+        var now = DateTime.UtcNow;
+
+        return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            var settlementTx = await ExecuteAsync(async () =>
+                await _transacaoRepository.GetByIdAsync(settlementTransactionId, userId));
+
+            if (settlementTx is not null && settlementTx.UserId != userId)
+                return RetornaErroProcessamento<InvoiceResponse>("Você não tem permissão para remover a transação vinculada a este pagamento!");
+
+            // Remove payment first due to DeleteBehavior.Restrict on InvoicePayment.SettlementTransactionId
+            if (!await ExecuteAsync(async () => await _invoiceRepository.RemovePaymentAsync(payment, ct)))
+                return RetornaErroProcessamento<InvoiceResponse>("Falha ao remover pagamento da fatura!");
+
+            if (settlementTx is not null &&
+                !await ExecuteAsync(async () => await _transacaoRepository.DeleteAsync(settlementTx)))
+                return RetornaErroProcessamento<InvoiceResponse>("Falha ao remover transação de liquidação da fatura!");
+
+            invoice.AdjustPayment(cancelledAmount, 0m, now);
             if (!await ExecuteAsync(async () => await _invoiceRepository.UpdateAsync(invoice, ct)))
                 return RetornaErroProcessamento<InvoiceResponse>("Falha ao atualizar status da fatura!");
 
@@ -358,6 +470,24 @@ public class InvoiceService : BaseService, IInvoiceService
             var reloaded = await ExecuteAsync(async () => await _invoiceRepository.GetByIdAsync(targetInvoice.Id, userId, includeDetails: true, ct));
             return ToResponse(reloaded ?? targetInvoice);
         }));
+    }
+
+    private static bool TryResolvePaymentDate(DateTime? requestedDate, DateTime fallback, out DateTime resolved)
+    {
+        if (!requestedDate.HasValue)
+        {
+            resolved = fallback;
+            return true;
+        }
+
+        if (requestedDate.Value == default)
+        {
+            resolved = default;
+            return false;
+        }
+
+        resolved = DateTime.SpecifyKind(requestedDate.Value, DateTimeKind.Utc);
+        return true;
     }
 
     private static bool TryParseCompetence(string competence, out int year, out int month)
