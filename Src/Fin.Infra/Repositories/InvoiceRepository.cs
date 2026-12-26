@@ -111,6 +111,22 @@ public class InvoiceRepository : BaseRepository, IInvoiceRepository
             return true;
         });
 
+    public async Task<bool> UpdatePaymentAsync(InvoicePayment payment, CancellationToken ct = default)
+        => await ExecuteAsync(async () =>
+        {
+            _context.InvoicePayments.Update(payment);
+            await _context.SaveChangesAsync(ct);
+            return true;
+        });
+
+    public async Task<bool> RemovePaymentAsync(InvoicePayment payment, CancellationToken ct = default)
+        => await ExecuteAsync(async () =>
+        {
+            _context.InvoicePayments.Remove(payment);
+            await _context.SaveChangesAsync(ct);
+            return true;
+        });
+
     public async Task<bool> UpdateAsync(Invoice invoice, CancellationToken ct = default)
         => await ExecuteAsync(async () =>
         {

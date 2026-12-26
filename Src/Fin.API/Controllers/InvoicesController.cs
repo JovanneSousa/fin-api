@@ -43,6 +43,24 @@ public class InvoicesController : MainController
     public async Task<ActionResult<InvoiceResponse>> Pay(string id, [FromBody] PayInvoiceRequest request, CancellationToken ct)
         => CustomResponse(await _invoiceService.PayAsync(id, request, UsuarioId, ct));
 
+    [HttpPut("{id}/payments/{paymentId}")]
+    [ClaimsAuthorize("FIN:TRN_EDITAR")]
+    [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<InvoiceResponse>> UpdatePayment(
+        string id,
+        string paymentId,
+        [FromBody] UpdateInvoicePaymentRequest request,
+        CancellationToken ct)
+        => CustomResponse(await _invoiceService.UpdatePaymentAsync(id, paymentId, request, UsuarioId, ct));
+
+    [HttpDelete("{id}/payments/{paymentId}")]
+    [ClaimsAuthorize("FIN:TRN_EXCLUIR")]
+    [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<InvoiceResponse>> CancelPayment(string id, string paymentId, CancellationToken ct)
+        => CustomResponse(await _invoiceService.CancelPaymentAsync(id, paymentId, UsuarioId, ct));
+
     [HttpPost("{id}/carry-over")]
     [ClaimsAuthorize("FIN:TRN_EDITAR")]
     [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]

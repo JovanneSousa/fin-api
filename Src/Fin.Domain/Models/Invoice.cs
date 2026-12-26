@@ -85,6 +85,23 @@ public class Invoice : Entity
         UpdatedAt = DateTime.UtcNow;
     }
 
+    public void AdjustPayment(decimal oldAmount, decimal newAmount, DateTime utcNow)
+    {
+        if (oldAmount < 0m)
+            throw new ArgumentOutOfRangeException(nameof(oldAmount), "Previous payment amount cannot be negative.");
+        if (newAmount < 0m)
+            throw new ArgumentOutOfRangeException(nameof(newAmount), "New payment amount cannot be negative.");
+
+        PaidAmount = Math.Max(0m, PaidAmount - oldAmount + newAmount);
+
+        Status = PaidAmount > 0m
+            ? (RemainingBalance == 0m ? InvoiceStatus.Paid : InvoiceStatus.PartiallyPaid)
+            : InvoiceStatus.Open;
+
+        SyncLifecycleStatus(utcNow);
+        UpdatedAt = utcNow;
+    }
+
     public decimal ExtractCarryOverBalance()
     {
         var remaining = RemainingBalance;

@@ -54,12 +54,31 @@ namespace Fin.Infra.Repositories
                                 (t.Nature == TransactionNature.Income || t.Nature == TransactionNature.Refund || t.Type == TransacaoType.Renda))
                     .SumAsync(t => (decimal?)t.Valor ?? 0m);
 
-                var pendingExpense = await txQuery
+                var pendingWalletExpense = await txQuery
                     .Where(t => t.Status == TransactionStatus.Pending &&
                                 t.Nature != TransactionNature.Income &&
                                 t.Nature != TransactionNature.Refund &&
                                 t.Type == TransacaoType.Despesa)
                     .SumAsync(t => (decimal?)t.Valor ?? 0m);
+
+                var invoicesQuery = _context.Invoices
+                    .AsNoTracking()
+                    .Where(i => i.UserId == userId
+                                && i.Status != InvoiceStatus.Paid
+                                && i.DueDate < date
+                                && (i.TotalAmount + i.CarriedOverAmount) > i.PaidAmount);
+
+                if (!string.IsNullOrWhiteSpace(walletId))
+                    invoicesQuery = invoicesQuery.Where(i => i.CreditCard != null && i.CreditCard.DefaultWalletId == walletId);
+
+                var unpaidInvoices = await invoicesQuery
+                    .Select(i => new { i.TotalAmount, i.CarriedOverAmount, i.PaidAmount })
+                    .ToListAsync();
+
+                var pendingInvoiceExpense = unpaidInvoices
+                    .Sum(i => Math.Max(0m, i.TotalAmount + i.CarriedOverAmount - i.PaidAmount));
+
+                var pendingExpense = pendingWalletExpense + pendingInvoiceExpense;
 
                 var realBalance = initialBalance + settledDelta;
                 return new BalanceSummaryResponse

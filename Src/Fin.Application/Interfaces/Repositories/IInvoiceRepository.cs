@@ -12,5 +12,7 @@ public interface IInvoiceRepository
     Task<IReadOnlyList<Transacao>> GetTransactionsByIdsAsync(string userId, IEnumerable<string> transactionIds, CancellationToken ct = default);
     Task<IReadOnlyList<Transacao>> GetTransactionsByInvoiceIdAsync(string invoiceId, CancellationToken ct = default);
     Task<bool> AddPaymentAsync(InvoicePayment payment, CancellationToken ct = default);
+    Task<bool> UpdatePaymentAsync(InvoicePayment payment, CancellationToken ct = default);
+    Task<bool> RemovePaymentAsync(InvoicePayment payment, CancellationToken ct = default);
     Task<bool> UpdateAsync(Invoice invoice, CancellationToken ct = default);
 }
