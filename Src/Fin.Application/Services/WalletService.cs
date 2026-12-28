@@ -3,6 +3,7 @@ using Fin.Application.Interfaces;
 using Fin.Application.Interfaces.Repositories;
 using Fin.Application.Interfaces.Services;
 using Fin.Application.Notificacoes;
+using Fin.Application.Services.Shared;
 using Fin.Domain.Enums;
 using Fin.Domain.Models;
 using Fin.Domain.Services;
@@ -14,7 +15,7 @@ public class WalletService : BaseService, IWalletService
 {
     private readonly IWalletRepository _walletRepository;
     private readonly ITransacaoRepository _transacaoRepository;
-    private readonly ICategoriaRepository? _categoriaRepository;
+    private readonly IFallbackCategoryResolver? _fallbackCategoryResolver;
     private readonly IUnitOfWork? _unitOfWork;
 
     public WalletService(
@@ -23,13 +24,15 @@ public class WalletService : BaseService, IWalletService
         INotificador notificador,
         ICategoriaRepository? categoriaRepository = null,
         IUnitOfWork? unitOfWork = null,
-        ILogger<WalletService>? logger = null)
+        ILogger<WalletService>? logger = null,
+        IFallbackCategoryResolver? fallbackCategoryResolver = null)
         : base(notificador, logger)
     {
         _walletRepository = walletRepository;
         _transacaoRepository = transacaoRepository;
-        _categoriaRepository = categoriaRepository;
         _unitOfWork = unitOfWork;
+        _fallbackCategoryResolver = fallbackCategoryResolver
+            ?? (categoriaRepository is not null ? new FallbackCategoryResolver(categoriaRepository, notificador) : null);
     }
 
     public async Task<IReadOnlyList<WalletResponse>> GetActiveWalletsAsync(string userId, CancellationToken ct = default)
@@ -183,6 +186,34 @@ public class WalletService : BaseService, IWalletService
 
     public async Task<TransferBetweenWalletsResponse?> TransferAsync(TransferBetweenWalletsRequest request, string userId, CancellationToken ct = default)
     {
+        var cleanIdempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
+        if (cleanIdempotencyKey is not null)
+        {
+            var existingDebit = await ExecuteAsync(async () =>
+                await _transacaoRepository.GetByIdempotencyKeyAsync(userId, $"{cleanIdempotencyKey}:out"));
+            if (existingDebit is not null)
+            {
+                var existingCredit = !string.IsNullOrWhiteSpace(existingDebit.RelatedTransactionId)
+                    ? await ExecuteAsync(async () => await _transacaoRepository.GetByIdAsync(existingDebit.RelatedTransactionId, userId, asNoTracking: true))
+                    : await ExecuteAsync(async () => await _transacaoRepository.GetByIdempotencyKeyAsync(userId, $"{cleanIdempotencyKey}:in"));
+
+                var existingSourceWallet = !string.IsNullOrWhiteSpace(existingDebit.WalletId)
+                    ? await GetByIdAsync(existingDebit.WalletId, userId, ct)
+                    : null;
+                var existingDestWallet = existingCredit is not null && !string.IsNullOrWhiteSpace(existingCredit.WalletId)
+                    ? await GetByIdAsync(existingCredit.WalletId, userId, ct)
+                    : null;
+
+                return new TransferBetweenWalletsResponse
+                {
+                    DebitTransactionId = existingDebit.Id,
+                    CreditTransactionId = existingCredit?.Id ?? string.Empty,
+                    SourceWallet = existingSourceWallet ?? new WalletResponse { Id = existingDebit.WalletId ?? request.SourceWalletId },
+                    DestinationWallet = existingDestWallet ?? new WalletResponse { Id = existingCredit?.WalletId ?? request.DestinationWalletId }
+                };
+            }
+        }
+
         if (request.Amount <= 0m)
             return RetornaErroProcessamento<TransferBetweenWalletsResponse>("O valor da transferência deve ser maior que zero!");
 
@@ -200,13 +231,20 @@ public class WalletService : BaseService, IWalletService
         if (destination is null || !destination.IsActive)
             return RetornaErroProcessamento<TransferBetweenWalletsResponse>("Carteira de destino não encontrada ou inativa!");
 
-        var fallbackCategoryId = await ResolveFallbackCategoryIdAsync(userId);
+        var amount = decimal.Round(request.Amount, 2, MidpointRounding.AwayFromZero);
+        var sourceAvailableBalance = await GetWalletAvailableBalanceAsync(userId, source.Id, ct);
+        if (amount > sourceAvailableBalance)
+            return RetornaErroProcessamento<TransferBetweenWalletsResponse>(
+                $"Saldo livre insuficiente na carteira de origem ({sourceAvailableBalance:F2}) para transferir {amount:F2}. Resgate valores das caixinhas antes se necessário!");
+
+        var fallbackCategoryId = _fallbackCategoryResolver is not null
+            ? await _fallbackCategoryResolver.ResolveFallbackCategoryIdAsync(userId, ct: ct)
+            : null;
         if (string.IsNullOrWhiteSpace(fallbackCategoryId))
             return RetornaErroProcessamento<TransferBetweenWalletsResponse>("Nenhuma categoria disponível para registrar a transferência!");
 
         var movementDate = NormalizeUtcDate(request.Date);
         var competence = Transacao.FormatCompetence(movementDate);
-        var amount = decimal.Round(request.Amount, 2, MidpointRounding.AwayFromZero);
         var suffix = string.IsNullOrWhiteSpace(request.Description) ? string.Empty : $" — {request.Description.Trim()}";
         var sourceLabel = source.Nickname ?? source.Name;
         var destLabel = destination.Nickname ?? destination.Name;
@@ -227,7 +265,7 @@ public class WalletService : BaseService, IWalletService
                 WalletId = source.Id,
                 DataMovimentacao = movementDate,
                 Competence = competence,
-                IdempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : $"{request.IdempotencyKey.Trim()}:out",
+                IdempotencyKey = cleanIdempotencyKey is null ? null : $"{cleanIdempotencyKey}:out",
                 IsRecurring = false,
                 CreatedAt = now,
                 UpdatedAt = now
@@ -250,7 +288,7 @@ public class WalletService : BaseService, IWalletService
                 RelatedTransactionId = debitTx.Id,
                 DataMovimentacao = movementDate,
                 Competence = competence,
-                IdempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : $"{request.IdempotencyKey.Trim()}:in",
+                IdempotencyKey = cleanIdempotencyKey is null ? null : $"{cleanIdempotencyKey}:in",
                 IsRecurring = false,
                 CreatedAt = now,
                 UpdatedAt = now
@@ -277,12 +315,41 @@ public class WalletService : BaseService, IWalletService
 
     public async Task<AdjustWalletBalanceResponse?> AdjustBalanceAsync(string id, AdjustWalletBalanceRequest request, string userId, CancellationToken ct = default)
     {
+        var cleanIdempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
+        if (cleanIdempotencyKey is not null)
+        {
+            var existingAdjustment = await ExecuteAsync(async () =>
+                await _transacaoRepository.GetByIdempotencyKeyAsync(userId, cleanIdempotencyKey));
+            if (existingAdjustment is not null)
+            {
+                var existingWalletId = existingAdjustment.WalletId ?? id;
+                var existingWallet = await GetByIdAsync(existingWalletId, userId, ct);
+                var existingDelta = existingAdjustment.Type == TransacaoType.Renda
+                    ? existingAdjustment.Valor
+                    : -existingAdjustment.Valor;
+
+                return new AdjustWalletBalanceResponse
+                {
+                    AdjustmentTransactionId = existingAdjustment.Id,
+                    Delta = existingDelta,
+                    Wallet = existingWallet ?? new WalletResponse { Id = existingWalletId }
+                };
+            }
+        }
+
         var wallet = await ExecuteAsync(async () => await _walletRepository.GetByIdAsync(id, userId, asNoTracking: true, ct));
         if (wallet is null || !wallet.IsActive)
             return RetornaErroProcessamento<AdjustWalletBalanceResponse>("Carteira não encontrada ou inativa!");
 
-        var currentRealBalance = await GetWalletRealBalanceAsync(userId, wallet.Id);
         var targetBalance = decimal.Round(request.TargetRealBalance, 2, MidpointRounding.AwayFromZero);
+        var reserves = await ExecuteAsync(async () => await _walletRepository.GetActiveReservesByWalletIdAsync(wallet.Id, userId, ct))
+                       ?? Array.Empty<WalletReserve>();
+        var reservedBalance = reserves.Sum(r => r.CurrentAmount);
+        if (targetBalance < reservedBalance)
+            return RetornaErroProcessamento<AdjustWalletBalanceResponse>(
+                $"O saldo alvo ({targetBalance:F2}) não pode ser menor que o total reservado em caixinhas ({reservedBalance:F2}). Resgate valores das caixinhas antes!");
+
+        var currentRealBalance = await GetWalletRealBalanceAsync(userId, wallet.Id);
         var delta = decimal.Round(targetBalance - currentRealBalance, 2, MidpointRounding.AwayFromZero);
 
         if (delta == 0m)
@@ -296,7 +363,9 @@ public class WalletService : BaseService, IWalletService
             };
         }
 
-        var fallbackCategoryId = await ResolveFallbackCategoryIdAsync(userId);
+        var fallbackCategoryId = _fallbackCategoryResolver is not null
+            ? await _fallbackCategoryResolver.ResolveFallbackCategoryIdAsync(userId, ct: ct)
+            : null;
         if (string.IsNullOrWhiteSpace(fallbackCategoryId))
             return RetornaErroProcessamento<AdjustWalletBalanceResponse>("Nenhuma categoria disponível para registrar o ajuste de saldo!");
 
@@ -317,7 +386,7 @@ public class WalletService : BaseService, IWalletService
             WalletId = wallet.Id,
             DataMovimentacao = movementDate,
             Competence = Transacao.FormatCompetence(movementDate),
-            IdempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim(),
+            IdempotencyKey = cleanIdempotencyKey,
             IsRecurring = false,
             CreatedAt = now,
             UpdatedAt = now
@@ -333,129 +402,6 @@ public class WalletService : BaseService, IWalletService
             Delta = delta,
             Wallet = updatedWallet ?? new WalletResponse { Id = wallet.Id }
         };
-    }
-
-    public async Task<WalletReserveResponse?> CreateReserveAsync(string walletId, CreateWalletReserveRequest request, string userId, CancellationToken ct = default)
-    {
-        if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length < 2)
-            return RetornaErroProcessamento<WalletReserveResponse>("O nome da caixinha deve ter pelo menos 2 caracteres!");
-
-        if (request.TargetAmount.HasValue && request.TargetAmount.Value <= 0m)
-            return RetornaErroProcessamento<WalletReserveResponse>("O valor alvo da caixinha deve ser maior que zero!");
-
-        if (request.InitialAmount < 0m)
-            return RetornaErroProcessamento<WalletReserveResponse>("O valor inicial da caixinha não pode ser negativo!");
-
-        var wallet = await ExecuteAsync(async () => await _walletRepository.GetByIdAsync(walletId, userId, asNoTracking: true, ct));
-        if (wallet is null || !wallet.IsActive)
-            return RetornaErroProcessamento<WalletReserveResponse>("Carteira não encontrada ou inativa!");
-
-        var initialAmount = decimal.Round(request.InitialAmount, 2, MidpointRounding.AwayFromZero);
-        if (initialAmount > 0m)
-        {
-            var available = await GetWalletAvailableBalanceAsync(userId, wallet.Id, ct);
-            if (initialAmount > available)
-                return RetornaErroProcessamento<WalletReserveResponse>(
-                    $"Saldo livre insuficiente na carteira ({available:F2}) para alocar {initialAmount:F2} na caixinha!");
-        }
-
-        var now = DateTime.UtcNow;
-        var reserve = new WalletReserve
-        {
-            UserId = userId,
-            WalletId = wallet.Id,
-            CurrentAmount = initialAmount,
-            IsActive = true,
-            CreatedAt = now,
-            UpdatedAt = now
-        };
-        reserve.UpdateDetails(request.Name, request.TargetAmount, request.CorId, request.IconId);
-
-        if (!await ExecuteAsync(async () => await _walletRepository.AddReserveAsync(reserve, ct)))
-            return RetornaErroProcessamento<WalletReserveResponse>("Falha ao criar a caixinha!");
-
-        var saved = await ExecuteAsync(async () => await _walletRepository.GetReserveByIdAsync(reserve.Id, wallet.Id, userId, asNoTracking: true, ct));
-        return MapReserve(saved ?? reserve);
-    }
-
-    public async Task<WalletReserveResponse?> UpdateReserveAsync(string walletId, string reserveId, UpdateWalletReserveRequest request, string userId, CancellationToken ct = default)
-    {
-        if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length < 2)
-            return RetornaErroProcessamento<WalletReserveResponse>("O nome da caixinha deve ter pelo menos 2 caracteres!");
-
-        if (request.TargetAmount.HasValue && request.TargetAmount.Value <= 0m)
-            return RetornaErroProcessamento<WalletReserveResponse>("O valor alvo da caixinha deve ser maior que zero!");
-
-        var reserve = await ExecuteAsync(async () => await _walletRepository.GetReserveByIdAsync(reserveId, walletId, userId, asNoTracking: false, ct));
-        if (reserve is null)
-            return RetornaErroProcessamento<WalletReserveResponse>("Caixinha não encontrada!");
-
-        reserve.UpdateDetails(request.Name, request.TargetAmount, request.CorId, request.IconId);
-
-        if (!await ExecuteAsync(async () => await _walletRepository.UpdateReserveAsync(reserve, ct)))
-            return RetornaErroProcessamento<WalletReserveResponse>("Falha ao atualizar a caixinha!");
-
-        var reloaded = await ExecuteAsync(async () => await _walletRepository.GetReserveByIdAsync(reserve.Id, walletId, userId, asNoTracking: true, ct));
-        return MapReserve(reloaded ?? reserve);
-    }
-
-    public async Task<WalletReserveResponse?> AllocateReserveAsync(string walletId, string reserveId, WalletReserveMovementRequest request, string userId, CancellationToken ct = default)
-    {
-        if (request.Amount <= 0m)
-            return RetornaErroProcessamento<WalletReserveResponse>("O valor de alocação deve ser maior que zero!");
-
-        var wallet = await ExecuteAsync(async () => await _walletRepository.GetByIdAsync(walletId, userId, asNoTracking: true, ct));
-        if (wallet is null || !wallet.IsActive)
-            return RetornaErroProcessamento<WalletReserveResponse>("Carteira não encontrada ou inativa!");
-
-        var reserve = await ExecuteAsync(async () => await _walletRepository.GetReserveByIdAsync(reserveId, walletId, userId, asNoTracking: false, ct));
-        if (reserve is null)
-            return RetornaErroProcessamento<WalletReserveResponse>("Caixinha não encontrada!");
-
-        var amount = decimal.Round(request.Amount, 2, MidpointRounding.AwayFromZero);
-        var available = await GetWalletAvailableBalanceAsync(userId, wallet.Id, ct);
-        if (amount > available)
-            return RetornaErroProcessamento<WalletReserveResponse>(
-                $"Saldo livre insuficiente na carteira ({available:F2}) para alocar {amount:F2}!");
-
-        reserve.Allocate(amount);
-        if (!await ExecuteAsync(async () => await _walletRepository.UpdateReserveAsync(reserve, ct)))
-            return RetornaErroProcessamento<WalletReserveResponse>("Falha ao alocar valor na caixinha!");
-
-        return MapReserve(reserve);
-    }
-
-    public async Task<WalletReserveResponse?> RedeemReserveAsync(string walletId, string reserveId, WalletReserveMovementRequest request, string userId, CancellationToken ct = default)
-    {
-        if (request.Amount <= 0m)
-            return RetornaErroProcessamento<WalletReserveResponse>("O valor de resgate deve ser maior que zero!");
-
-        var reserve = await ExecuteAsync(async () => await _walletRepository.GetReserveByIdAsync(reserveId, walletId, userId, asNoTracking: false, ct));
-        if (reserve is null)
-            return RetornaErroProcessamento<WalletReserveResponse>("Caixinha não encontrada!");
-
-        var amount = decimal.Round(request.Amount, 2, MidpointRounding.AwayFromZero);
-        if (amount > reserve.CurrentAmount)
-            return RetornaErroProcessamento<WalletReserveResponse>(
-                $"O valor de resgate ({amount:F2}) não pode exceder o saldo atual da caixinha ({reserve.CurrentAmount:F2})!");
-
-        reserve.Redeem(amount);
-        if (!await ExecuteAsync(async () => await _walletRepository.UpdateReserveAsync(reserve, ct)))
-            return RetornaErroProcessamento<WalletReserveResponse>("Falha ao resgatar valor da caixinha!");
-
-        return MapReserve(reserve);
-    }
-
-    public async Task<bool> DeleteReserveAsync(string walletId, string reserveId, string userId, CancellationToken ct = default)
-    {
-        var reserve = await ExecuteAsync(async () => await _walletRepository.GetReserveByIdAsync(reserveId, walletId, userId, asNoTracking: false, ct));
-        if (reserve is null)
-            return RetornaErroProcessamento<bool>("Caixinha não encontrada!");
-
-        if (reserve.CurrentAmount > 0m)
-            return RetornaErroProcessamento<bool>("Resgate todo o saldo da caixinha antes de excluí-la!");
-
-        return await ExecuteAsync(async () => await _walletRepository.DeleteReserveAsync(reserve, ct));
     }
 
     private async Task<IReadOnlyList<WalletResponse>> MapWithBalancesAsync(string userId, IReadOnlyList<Wallet> wallets, CancellationToken ct)
@@ -476,7 +422,7 @@ public class WalletService : BaseService, IWalletService
             var realBalance = summary?.RealBalance ?? wallet.InitialBalance;
             var projectedBalance = summary?.ProjectedBalance ?? wallet.InitialBalance;
             var walletReserves = reservesByWallet.TryGetValue(wallet.Id, out var list)
-                ? list.Select(MapReserve).ToList()
+                ? list.Select(WalletReserveService.MapReserve).ToList()
                 : new List<WalletReserveResponse>();
             var reservedBalance = walletReserves.Sum(r => r.CurrentAmount);
 
@@ -504,21 +450,6 @@ public class WalletService : BaseService, IWalletService
         return responses;
     }
 
-    private static WalletReserveResponse MapReserve(WalletReserve reserve) => new()
-    {
-        Id = reserve.Id,
-        WalletId = reserve.WalletId,
-        Name = reserve.Name,
-        CurrentAmount = reserve.CurrentAmount,
-        TargetAmount = reserve.TargetAmount,
-        ProgressPercentage = reserve.CalculateProgressPercentage(),
-        CorId = reserve.CorId,
-        ColorHex = reserve.Cor?.Url,
-        IconId = reserve.IconId,
-        IconName = reserve.Icon?.Url ?? reserve.Icon?.Name,
-        IsActive = reserve.IsActive
-    };
-
     private async Task<decimal> GetWalletRealBalanceAsync(string userId, string walletId)
     {
         var summary = await ExecuteAsync(
@@ -533,16 +464,6 @@ public class WalletService : BaseService, IWalletService
                        ?? Array.Empty<WalletReserve>();
         var reserved = reserves.Sum(r => r.CurrentAmount);
         return decimal.Round(realBalance - reserved, 2, MidpointRounding.AwayFromZero);
-    }
-
-    private async Task<string?> ResolveFallbackCategoryIdAsync(string userId)
-    {
-        if (_categoriaRepository is null)
-            return null;
-
-        var categories = await ExecuteAsync(async () => await _categoriaRepository.GetAllAsync(userId));
-        return categories?.FirstOrDefault(c => c.Type == TransacaoType.Despesa)?.Id
-               ?? categories?.FirstOrDefault()?.Id;
     }
 
     private async Task<TResult?> ExecuteInTxAsync<TResult>(Func<Task<TResult?>> action)

@@ -13,13 +13,16 @@ namespace Fin.Api.Controllers;
 public class WalletsController : MainController
 {
     private readonly IWalletService _walletService;
+    private readonly IWalletReserveService _walletReserveService;
 
     public WalletsController(
         IWalletService walletService,
+        IWalletReserveService walletReserveService,
         IUser appUser,
         INotificador notificador) : base(notificador, appUser)
     {
         _walletService = walletService;
+        _walletReserveService = walletReserveService;
     }
 
     [HttpGet]
@@ -88,33 +91,33 @@ public class WalletsController : MainController
     [ProducesResponseType(typeof(ResponseSuccessDTO<WalletReserveResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<WalletReserveResponse>> CreateReserve(string id, [FromBody] CreateWalletReserveRequest request, CancellationToken ct = default)
-        => CustomResponse(await _walletService.CreateReserveAsync(id, request, UsuarioId, ct));
+        => CustomResponse(await _walletReserveService.CreateReserveAsync(id, request, UsuarioId, ct));
 
     [HttpPut("{id}/reserves/{reserveId}")]
     [ClaimsAuthorize("FIN:TRN_EDITAR")]
     [ProducesResponseType(typeof(ResponseSuccessDTO<WalletReserveResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<WalletReserveResponse>> UpdateReserve(string id, string reserveId, [FromBody] UpdateWalletReserveRequest request, CancellationToken ct = default)
-        => CustomResponse(await _walletService.UpdateReserveAsync(id, reserveId, request, UsuarioId, ct));
+        => CustomResponse(await _walletReserveService.UpdateReserveAsync(id, reserveId, request, UsuarioId, ct));
 
     [HttpPost("{id}/reserves/{reserveId}/allocate")]
     [ClaimsAuthorize("FIN:TRN_EDITAR")]
     [ProducesResponseType(typeof(ResponseSuccessDTO<WalletReserveResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<WalletReserveResponse>> AllocateReserve(string id, string reserveId, [FromBody] WalletReserveMovementRequest request, CancellationToken ct = default)
-        => CustomResponse(await _walletService.AllocateReserveAsync(id, reserveId, request, UsuarioId, ct));
+        => CustomResponse(await _walletReserveService.AllocateReserveAsync(id, reserveId, request, UsuarioId, ct));
 
     [HttpPost("{id}/reserves/{reserveId}/redeem")]
     [ClaimsAuthorize("FIN:TRN_EDITAR")]
     [ProducesResponseType(typeof(ResponseSuccessDTO<WalletReserveResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<WalletReserveResponse>> RedeemReserve(string id, string reserveId, [FromBody] WalletReserveMovementRequest request, CancellationToken ct = default)
-        => CustomResponse(await _walletService.RedeemReserveAsync(id, reserveId, request, UsuarioId, ct));
+        => CustomResponse(await _walletReserveService.RedeemReserveAsync(id, reserveId, request, UsuarioId, ct));
 
     [HttpDelete("{id}/reserves/{reserveId}")]
     [ClaimsAuthorize("FIN:TRN_EXCLUIR")]
     [ProducesResponseType(typeof(ResponseSuccessDTO<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<bool>> DeleteReserve(string id, string reserveId, CancellationToken ct = default)
-        => CustomResponse(await _walletService.DeleteReserveAsync(id, reserveId, UsuarioId, ct));
+        => CustomResponse(await _walletReserveService.DeleteReserveAsync(id, reserveId, UsuarioId, ct));
 }
