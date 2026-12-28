@@ -16,11 +16,11 @@ public class InvoiceService : BaseService, IInvoiceService
     private readonly IInvoiceRepository _invoiceRepository;
     private readonly ICreditCardRepository _cardRepository;
     private readonly ITransacaoRepository _transacaoRepository;
-    private readonly ICategoriaRepository _categoriaRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICategoryValidator _categoryValidator;
     private readonly IWalletResolver _walletResolver;
     private readonly IInvoiceAllocationService _invoiceAllocation;
+    private readonly IFallbackCategoryResolver _fallbackCategoryResolver;
 
     public InvoiceService(
         IInvoiceRepository invoiceRepository,
@@ -33,17 +33,18 @@ public class InvoiceService : BaseService, IInvoiceService
         ILogger<InvoiceService>? logger = null,
         ICategoryValidator? categoryValidator = null,
         IWalletResolver? walletResolver = null,
-        IInvoiceAllocationService? invoiceAllocation = null)
+        IInvoiceAllocationService? invoiceAllocation = null,
+        IFallbackCategoryResolver? fallbackCategoryResolver = null)
         : base(notificador, logger)
     {
         _invoiceRepository = invoiceRepository;
         _cardRepository = cardRepository;
         _transacaoRepository = transacaoRepository;
-        _categoriaRepository = categoriaRepository;
         _unitOfWork = unitOfWork;
         _categoryValidator = categoryValidator ?? new CategoryValidator(categoriaRepository, notificador);
         _walletResolver = walletResolver ?? new WalletResolver(walletRepository, notificador);
         _invoiceAllocation = invoiceAllocation ?? new InvoiceAllocationService(cardRepository, invoiceRepository, notificador);
+        _fallbackCategoryResolver = fallbackCategoryResolver ?? new FallbackCategoryResolver(categoriaRepository, notificador);
     }
 
     public async Task<InvoiceResponse?> GetByIdAsync(string id, string userId, CancellationToken ct = default)
@@ -118,14 +119,11 @@ public class InvoiceService : BaseService, IInvoiceService
         if (string.IsNullOrWhiteSpace(resolvedWalletId))
             return null;
 
-        // Categoria obrigatória no schema de Transacao: usa categoria da primeira compra da fatura ou primeira categoria de despesa do usuário
-        var settlementCategoryId = invoice.Transactions.FirstOrDefault()?.CategoriaId;
-        if (string.IsNullOrWhiteSpace(settlementCategoryId))
-        {
-            var userCategories = await ExecuteAsync(async () => await _categoriaRepository.GetAllAsync(userId));
-            settlementCategoryId = userCategories?.FirstOrDefault(c => c.Type == TransacaoType.Despesa)?.Id
-                                   ?? userCategories?.FirstOrDefault()?.Id;
-        }
+        // Categoria obrigatória no schema de Transacao: usa categoria da primeira compra da fatura ou fallback do usuário
+        var settlementCategoryId = await _fallbackCategoryResolver.ResolveFallbackCategoryIdAsync(
+            userId,
+            preferredCategoryId: invoice.Transactions.FirstOrDefault()?.CategoriaId,
+            ct: ct);
 
         if (string.IsNullOrWhiteSpace(settlementCategoryId))
             return RetornaErroProcessamento<InvoiceResponse>("Nenhuma categoria disponível para registrar liquidação da fatura!");

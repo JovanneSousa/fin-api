@@ -638,8 +638,8 @@ namespace Application.UnitTests
         public async Task ListByPeriod_UsaLimitesUtcIndependentesDoFusoLocal()
         {
             DateTime? inicio = null, fim = null;
-            _transacaoRepository.Setup(r => r.GetByPeriodAsync(UserId, It.IsAny<DateTime>(), It.IsAny<DateTime>()))
-                .Callback<string, DateTime, DateTime>((_, s, e) => { inicio = s; fim = e; })
+            _transacaoRepository.Setup(r => r.GetByPeriodAsync(UserId, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string?>()))
+                .Callback<string, DateTime, DateTime, string?>((_, s, e, _) => { inicio = s; fim = e; })
                 .ReturnsAsync(new List<Transacao>());
 
             await _service.ListTransactionsByPeriodAsync(
