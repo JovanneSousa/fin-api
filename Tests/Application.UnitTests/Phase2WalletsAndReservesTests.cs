@@ -1,3 +1,4 @@
+using AutoMapper;
 using Fin.Application.DTOs;
 using Fin.Application.Services;
 using Fin.Domain.Enums;
@@ -8,6 +9,7 @@ using Fin.Infra.Repositories;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 
 namespace Application.UnitTests;
 
@@ -60,6 +62,23 @@ public class Phase2WalletsAndReservesTests
         var catRepo = new CategoriaRepository(context);
         var uow = new UnitOfWork(context, notificador, NullLogger<UnitOfWork>.Instance);
         return new WalletService(walletRepo, txRepo, notificador, catRepo, uow);
+    }
+
+    private static WalletReserveService CreateReserveService(ApiDbContext context, Notificador notificador)
+    {
+        var walletRepo = new WalletRepository(context);
+        var txRepo = new TransacaoRepository(context);
+        return new WalletReserveService(walletRepo, txRepo, notificador);
+    }
+
+    private static TransactionService CreateTransactionService(ApiDbContext context, Notificador notificador)
+    {
+        var txRepo = new TransacaoRepository(context);
+        var catRepo = new CategoriaRepository(context);
+        var walletRepo = new WalletRepository(context);
+        var uow = new UnitOfWork(context, notificador, NullLogger<UnitOfWork>.Instance);
+        var mapper = new Mock<IMapper>();
+        return new TransactionService(txRepo, catRepo, uow, notificador, mapper.Object, NullLogger<TransactionService>.Instance, walletRepo);
     }
 
     [Fact]
@@ -191,8 +210,9 @@ public class Phase2WalletsAndReservesTests
         var (user, _, defaultWallet) = await SeedBaseAsync(context);
         var notificador = new Notificador();
         var service = CreateService(context, notificador);
+        var reserveService = CreateReserveService(context, notificador);
 
-        var reserve = await service.CreateReserveAsync(defaultWallet.Id, new CreateWalletReserveRequest
+        var reserve = await reserveService.CreateReserveAsync(defaultWallet.Id, new CreateWalletReserveRequest
         {
             Name = "Reserva de Emergência",
             TargetAmount = 2000m,
@@ -209,30 +229,30 @@ public class Phase2WalletsAndReservesTests
         Assert.Equal(600m, walletAfterCreate.AvailableBalance);
 
         // Attempting to allocate above AvailableBalance (600) must fail
-        var failedAllocate = await service.AllocateReserveAsync(defaultWallet.Id, reserve.Id, new WalletReserveMovementRequest { Amount = 650m }, user.Id);
+        var failedAllocate = await reserveService.AllocateReserveAsync(defaultWallet.Id, reserve.Id, new WalletReserveMovementRequest { Amount = 650m }, user.Id);
         Assert.Null(failedAllocate);
         Assert.True(notificador.TemNotificacao());
 
         var cleanNotificador = new Notificador();
-        var cleanService = CreateService(context, cleanNotificador);
+        var cleanReserveService = CreateReserveService(context, cleanNotificador);
 
-        var allocated = await cleanService.AllocateReserveAsync(defaultWallet.Id, reserve.Id, new WalletReserveMovementRequest { Amount = 600m }, user.Id);
+        var allocated = await cleanReserveService.AllocateReserveAsync(defaultWallet.Id, reserve.Id, new WalletReserveMovementRequest { Amount = 600m }, user.Id);
         Assert.NotNull(allocated);
         Assert.Equal(1000m, allocated!.CurrentAmount);
         Assert.Equal(50m, allocated.ProgressPercentage);
 
         // Cannot delete reserve with balance > 0
-        var deleteWithBalance = await cleanService.DeleteReserveAsync(defaultWallet.Id, reserve.Id, user.Id);
+        var deleteWithBalance = await cleanReserveService.DeleteReserveAsync(defaultWallet.Id, reserve.Id, user.Id);
         Assert.False(deleteWithBalance);
         Assert.True(cleanNotificador.TemNotificacao());
 
         var redeemNotificador = new Notificador();
-        var redeemService = CreateService(context, redeemNotificador);
-        var redeemed = await redeemService.RedeemReserveAsync(defaultWallet.Id, reserve.Id, new WalletReserveMovementRequest { Amount = 1000m }, user.Id);
+        var redeemReserveService = CreateReserveService(context, redeemNotificador);
+        var redeemed = await redeemReserveService.RedeemReserveAsync(defaultWallet.Id, reserve.Id, new WalletReserveMovementRequest { Amount = 1000m }, user.Id);
         Assert.NotNull(redeemed);
         Assert.Equal(0m, redeemed!.CurrentAmount);
 
-        var deleted = await redeemService.DeleteReserveAsync(defaultWallet.Id, reserve.Id, user.Id);
+        var deleted = await redeemReserveService.DeleteReserveAsync(defaultWallet.Id, reserve.Id, user.Id);
         Assert.True(deleted);
         Assert.False(redeemNotificador.TemNotificacao());
     }
@@ -304,5 +324,203 @@ public class Phase2WalletsAndReservesTests
 
         var activeWallets = await s4.GetActiveWalletsAsync(user.Id);
         Assert.Single(activeWallets);
+    }
+
+    [Fact]
+    public async Task TransferAndAdjustBalance_ShouldRespectAvailableBalanceAndReservedInvariant()
+    {
+        var (context, connection) = CreateSqliteContext();
+        await using var _ = connection;
+        await using var __ = context;
+
+        var (user, _, defaultWallet) = await SeedBaseAsync(context);
+        var nSetup = new Notificador();
+        var walletService = CreateService(context, nSetup);
+        var reserveService = CreateReserveService(context, nSetup);
+
+        var secondWallet = await walletService.CreateAsync(new CreateWalletRequest
+        {
+            Name = "Poupança",
+            Type = WalletType.Savings,
+            InitialBalance = 0m
+        }, user.Id);
+        Assert.NotNull(secondWallet);
+
+        // Reserve 700 of 1000 -> AvailableBalance = 300
+        var reserve = await reserveService.CreateReserveAsync(defaultWallet.Id, new CreateWalletReserveRequest
+        {
+            Name = "Emergência",
+            InitialAmount = 700m
+        }, user.Id);
+        Assert.NotNull(reserve);
+
+        // Transfer 400 (> 300 available) must be blocked
+        var nTransfer = new Notificador();
+        var transferSvc = CreateService(context, nTransfer);
+        var blockedTransfer = await transferSvc.TransferAsync(new TransferBetweenWalletsRequest
+        {
+            SourceWalletId = defaultWallet.Id,
+            DestinationWalletId = secondWallet!.Id,
+            Amount = 400m
+        }, user.Id);
+        Assert.Null(blockedTransfer);
+        Assert.True(nTransfer.TemNotificacao());
+
+        // AdjustBalance to 600 (< 700 reserved) must be blocked
+        var nAdjust = new Notificador();
+        var adjustSvc = CreateService(context, nAdjust);
+        var blockedAdjust = await adjustSvc.AdjustBalanceAsync(defaultWallet.Id, new AdjustWalletBalanceRequest
+        {
+            TargetRealBalance = 600m
+        }, user.Id);
+        Assert.Null(blockedAdjust);
+        Assert.True(nAdjust.TemNotificacao());
+
+        // Transfer 300 (== available) succeeds
+        var nOk = new Notificador();
+        var okSvc = CreateService(context, nOk);
+        var okTransfer = await okSvc.TransferAsync(new TransferBetweenWalletsRequest
+        {
+            SourceWalletId = defaultWallet.Id,
+            DestinationWalletId = secondWallet.Id,
+            Amount = 300m
+        }, user.Id);
+        Assert.NotNull(okTransfer);
+        Assert.False(nOk.TemNotificacao());
+        Assert.Equal(0m, okTransfer!.SourceWallet.AvailableBalance);
+        Assert.Equal(700m, okTransfer.SourceWallet.RealBalance);
+    }
+
+    [Fact]
+    public async Task TransferAndAdjustBalance_WithSameIdempotencyKey_ShouldBeIdempotent()
+    {
+        var (context, connection) = CreateSqliteContext();
+        await using var _ = connection;
+        await using var __ = context;
+
+        var (user, _, defaultWallet) = await SeedBaseAsync(context);
+        var notificador = new Notificador();
+        var service = CreateService(context, notificador);
+
+        var dest = await service.CreateAsync(new CreateWalletRequest
+        {
+            Name = "Carteira B",
+            Type = WalletType.Checking,
+            InitialBalance = 100m
+        }, user.Id);
+        Assert.NotNull(dest);
+
+        var transferReq = new TransferBetweenWalletsRequest
+        {
+            SourceWalletId = defaultWallet.Id,
+            DestinationWalletId = dest!.Id,
+            Amount = 250m,
+            IdempotencyKey = "idem-transfer-1"
+        };
+
+        var firstTransfer = await service.TransferAsync(transferReq, user.Id);
+        var secondTransfer = await service.TransferAsync(transferReq, user.Id);
+
+        Assert.NotNull(firstTransfer);
+        Assert.NotNull(secondTransfer);
+        Assert.False(notificador.TemNotificacao());
+        Assert.Equal(firstTransfer!.DebitTransactionId, secondTransfer!.DebitTransactionId);
+        Assert.Equal(firstTransfer.CreditTransactionId, secondTransfer.CreditTransactionId);
+        Assert.Equal(750m, secondTransfer.SourceWallet.RealBalance);
+        Assert.Equal(350m, secondTransfer.DestinationWallet.RealBalance);
+        Assert.Equal(2, await context.Transactions.CountAsync());
+
+        var adjustReq = new AdjustWalletBalanceRequest
+        {
+            TargetRealBalance = 900m,
+            Reason = "Extrato",
+            IdempotencyKey = "idem-adjust-1"
+        };
+
+        var firstAdjust = await service.AdjustBalanceAsync(defaultWallet.Id, adjustReq, user.Id);
+        var secondAdjust = await service.AdjustBalanceAsync(defaultWallet.Id, adjustReq, user.Id);
+
+        Assert.NotNull(firstAdjust);
+        Assert.NotNull(secondAdjust);
+        Assert.False(notificador.TemNotificacao());
+        Assert.Equal(firstAdjust!.AdjustmentTransactionId, secondAdjust!.AdjustmentTransactionId);
+        Assert.Equal(150m, secondAdjust.Delta);
+        Assert.Equal(900m, secondAdjust.Wallet.RealBalance);
+        Assert.Equal(3, await context.Transactions.CountAsync());
+    }
+
+    [Fact]
+    public async Task TransactionService_ShouldBlockDirectEditOfTransferAndAdjustment_AndDeleteTransferPairAtomically()
+    {
+        var (context, connection) = CreateSqliteContext();
+        await using var _ = connection;
+        await using var __ = context;
+
+        var (user, expenseCat, defaultWallet) = await SeedBaseAsync(context);
+        var nWallet = new Notificador();
+        var walletService = CreateService(context, nWallet);
+
+        var dest = await walletService.CreateAsync(new CreateWalletRequest
+        {
+            Name = "Carteira Destino",
+            Type = WalletType.Checking,
+            InitialBalance = 200m
+        }, user.Id);
+        Assert.NotNull(dest);
+
+        var transfer = await walletService.TransferAsync(new TransferBetweenWalletsRequest
+        {
+            SourceWalletId = defaultWallet.Id,
+            DestinationWalletId = dest!.Id,
+            Amount = 300m
+        }, user.Id);
+        Assert.NotNull(transfer);
+
+        var adjust = await walletService.AdjustBalanceAsync(defaultWallet.Id, new AdjustWalletBalanceRequest
+        {
+            TargetRealBalance = 850m,
+            Reason = "Conciliação"
+        }, user.Id);
+        Assert.NotNull(adjust);
+
+        // Block editing Transfer
+        var nEditTransfer = new Notificador();
+        var txSvc1 = CreateTransactionService(context, nEditTransfer);
+        var editedTransfer = await txSvc1.UpdateTransactionAsync(transfer!.DebitTransactionId, new TransacaoDTO
+        {
+            Titulo = "Tentativa edição",
+            Valor = 100m,
+            CategoriaId = expenseCat.Id,
+            DataMovimentacao = DateTime.UtcNow
+        }, user.Id);
+        Assert.Null(editedTransfer);
+        Assert.True(nEditTransfer.TemNotificacao());
+
+        // Block editing BalanceAdjustment
+        var nEditAdjust = new Notificador();
+        var txSvc2 = CreateTransactionService(context, nEditAdjust);
+        var editedAdjust = await txSvc2.UpdateTransactionAsync(adjust!.AdjustmentTransactionId!, new TransacaoDTO
+        {
+            Titulo = "Tentativa edição ajuste",
+            Valor = 50m,
+            CategoriaId = expenseCat.Id,
+            DataMovimentacao = DateTime.UtcNow
+        }, user.Id);
+        Assert.Null(editedAdjust);
+        Assert.True(nEditAdjust.TemNotificacao());
+
+        // Deleting one leg of a Transfer must delete both legs atomically
+        var nDelete = new Notificador();
+        var txSvc3 = CreateTransactionService(context, nDelete);
+        var deleted = await txSvc3.DeleteTransactionAsync(transfer.DebitTransactionId, user.Id);
+        Assert.True(deleted);
+        Assert.False(nDelete.TemNotificacao());
+
+        Assert.Null(await context.Transactions.FindAsync(transfer.DebitTransactionId));
+        Assert.Null(await context.Transactions.FindAsync(transfer.CreditTransactionId));
+
+        // Dest wallet should be back to its initial 200m
+        var destAfter = await walletService.GetByIdAsync(dest.Id, user.Id);
+        Assert.Equal(200m, destAfter!.RealBalance);
     }
 }
