@@ -56,8 +56,9 @@ namespace Fin.Api.Controllers
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<PagedResultDTO<TransacaoDTO>>> GetTransacoes(
             [FromQuery] int page = 1,
-            [FromQuery] int pageSize = 50) =>
-            CustomResponse(await _transacaoService.ListTransactionsAsync(UsuarioId, page, pageSize));
+            [FromQuery] int pageSize = 50,
+            [FromQuery] string? walletId = null) =>
+            CustomResponse(await _transacaoService.ListTransactionsAsync(UsuarioId, page, pageSize, walletId));
 
         /// <summary>
         /// Filtra as transações por um período específico.
@@ -72,11 +73,13 @@ namespace Fin.Api.Controllers
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<IEnumerable<TransacaoDTO>>> FiltrarTransacoes(
             [FromQuery] DateTime? startDate,
-            [FromQuery] DateTime? endDate)
+            [FromQuery] DateTime? endDate,
+            [FromQuery] string? walletId = null)
             => CustomResponse(await _transacaoService.ListTransactionsByPeriodAsync(
                 UsuarioId,
                 startDate,
-                endDate
+                endDate,
+                walletId
             ));
 
         /// <summary>
