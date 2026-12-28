@@ -25,6 +25,7 @@ namespace Fin.Infra.Data
         public DbSet<CreditCard> CreditCards { get; set; }
         public DbSet<Invoice> Invoices { get; set; }
         public DbSet<InvoicePayment> InvoicePayments { get; set; }
+        public DbSet<MonthlySnapshot> MonthlySnapshots { get; set; }
 
         protected override void OnModelCreating(ModelBuilder builder)
         {

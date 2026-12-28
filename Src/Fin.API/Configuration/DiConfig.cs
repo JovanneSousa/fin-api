@@ -37,12 +37,18 @@ namespace Fin.Api.Configuration
             services.AddScoped<ICreditCardService, CreditCardService>();
             services.AddScoped<IInvoiceRepository, InvoiceRepository>();
             services.AddScoped<IInvoiceService, InvoiceService>();
+            services.AddScoped<IMonthlySnapshotRepository, MonthlySnapshotRepository>();
+            services.AddScoped<IReportQueryRepository, ReportQueryRepository>();
+            services.AddScoped<IMonthlySnapshotService, MonthlySnapshotService>();
+            services.AddScoped<IPatrimonyReportService, PatrimonyReportService>();
+            services.AddScoped<IAnalyticsReportService, AnalyticsReportService>();
             services.AddScoped<INotificador, Notificador>();
             services.AddScoped<IUser, AspNetUser>();
             services.AddScoped<IUsuarioRepository, UsuarioRepository>();
             services.AddScoped<IUsuarioService, UsuarioService>();
 
             services.AddHostedService<RecurrenceGenerationHostedService>();
+            services.AddHostedService<MonthlySnapshotHostedService>();
             services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
 
             return services;
