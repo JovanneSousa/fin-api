@@ -26,6 +26,7 @@ public class Wallet : Entity
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
     public ICollection<Transacao> Transactions { get; set; } = new List<Transacao>();
+    public ICollection<WalletReserve> Reserves { get; set; } = new List<WalletReserve>();
 
     public static Wallet CreateDefault(string userId)
     {
@@ -52,6 +53,26 @@ public class Wallet : Entity
         NormalizedName = TextNormalizer.Normalize(Name);
         Nickname = string.IsNullOrWhiteSpace(nickname) ? null : nickname.Trim();
         NormalizedNickname = Nickname is null ? null : TextNormalizer.Normalize(Nickname);
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    public void SetAsDefault()
+    {
+        IsDefault = true;
+        IsActive = true;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    public void UnsetDefault()
+    {
+        IsDefault = false;
+        UpdatedAt = DateTime.UtcNow;
+    }
+
+    public void Archive()
+    {
+        IsActive = false;
+        IsDefault = false;
         UpdatedAt = DateTime.UtcNow;
     }
 }
