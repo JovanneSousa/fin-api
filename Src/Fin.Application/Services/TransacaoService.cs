@@ -473,6 +473,12 @@ namespace Fin.Application.Services
             if (existente.Nature == TransactionNature.InvoiceSettlement)
                 return RetornaErroProcessamento<TransacaoDTO>("Pagamentos de fatura não podem ser editados diretamente.");
 
+            if (existente.Nature == TransactionNature.Transfer)
+                return RetornaErroProcessamento<TransacaoDTO>("Transferências entre carteiras não podem ser editadas diretamente.");
+
+            if (existente.Nature == TransactionNature.BalanceAdjustment)
+                return RetornaErroProcessamento<TransacaoDTO>("Ajustes de saldo não podem ser editados diretamente.");
+
             transacaoDTO.Id = existente.Id;
             transacaoDTO.UserId = existente.UserId;
             transacaoDTO.Type = existente.Type;
@@ -728,6 +734,50 @@ namespace Fin.Application.Services
 
             if (existing.Nature == TransactionNature.InvoiceSettlement)
                 return RetornaErroProcessamento<bool>("Pagamentos de fatura não podem ser excluídos diretamente.");
+
+            if (existing.Nature == TransactionNature.Transfer)
+            {
+                Transacao? counterpart = null;
+                if (!string.IsNullOrWhiteSpace(existing.RelatedTransactionId))
+                {
+                    counterpart = await ExecuteAsync(
+                        async () => await _repository.GetByIdAsync(existing.RelatedTransactionId, usuarioId));
+                }
+
+                return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>
+                {
+                    if (!string.IsNullOrWhiteSpace(existing.RelatedTransactionId))
+                    {
+                        existing.RelatedTransactionId = null;
+                        if (!await ExecuteAsync(async () => await _repository.UpdateAsync(existing)))
+                            return RetornaErroProcessamento<bool>("Falha ao desvincular transação da transferência!");
+                    }
+
+                    if (counterpart is not null)
+                    {
+                        if (!string.IsNullOrWhiteSpace(counterpart.RelatedTransactionId))
+                        {
+                            counterpart.RelatedTransactionId = null;
+                            if (!await ExecuteAsync(async () => await _repository.UpdateAsync(counterpart)))
+                                return RetornaErroProcessamento<bool>("Falha ao desvincular contraparte da transferência!");
+                        }
+
+                        if (!await ExecuteAsync(async () => await _repository.DeleteAsync(counterpart)))
+                            return RetornaErroProcessamento<bool>("Falha ao excluir contraparte da transferência!");
+                    }
+
+                    if (!await ExecuteAsync(async () => await _repository.DeleteAsync(existing)))
+                        return RetornaErroProcessamento<bool>("Houve um problema ao excluir a transferência!");
+
+                    _logger.LogInformation(
+                        "Transferência excluída atomicamente {TransacaoId} (contraparte: {CounterpartId}) para o usuário {UserId}",
+                        existing.Id,
+                        counterpart?.Id,
+                        usuarioId);
+
+                    return true;
+                }));
+            }
 
             if (existing.ParentTransactionId is not null && existing.Type == TransacaoType.Despesa)
             {
