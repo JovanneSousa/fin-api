@@ -37,11 +37,16 @@ namespace Fin.Infra.Repositories
                     .Where(t => t.UserId == userId
                                 && t.DataMovimentacao < date
                                 && t.InvoiceId == null
-                                && t.Status != TransactionStatus.Cancelled
-                                && t.Nature != TransactionNature.Transfer);
+                                && t.Status != TransactionStatus.Cancelled);
 
                 if (!string.IsNullOrWhiteSpace(walletId))
+                {
                     txQuery = txQuery.Where(t => t.WalletId == walletId);
+                }
+                else
+                {
+                    txQuery = txQuery.Where(t => t.Nature != TransactionNature.Transfer);
+                }
 
                 var settledDelta = await txQuery
                     .Where(t => t.Status == TransactionStatus.Settled)
@@ -103,7 +108,8 @@ namespace Fin.Infra.Repositories
                                 t.DataMovimentacao <= dataFinal &&
                                 t.Status != TransactionStatus.Cancelled &&
                                 t.Nature != TransactionNature.Transfer &&
-                                t.Nature != TransactionNature.InvoiceSettlement)
+                                t.Nature != TransactionNature.InvoiceSettlement &&
+                                t.Nature != TransactionNature.BalanceAdjustment)
                     .Select(t => new
                     {
                         t.DataMovimentacao.Year,
@@ -181,12 +187,15 @@ namespace Fin.Infra.Repositories
                     .FirstOrDefaultAsync(t => t.Id == id);
             });
 
-        public async Task<(IEnumerable<Transacao> Items, int TotalCount)> GetPagedAsync(string userId, int page, int pageSize)
+        public async Task<(IEnumerable<Transacao> Items, int TotalCount)> GetPagedAsync(string userId, int page, int pageSize, string? walletId = null)
             => await ExecuteAsync(async () =>
             {
                 var baseQuery = _context.Transactions
                     .AsNoTracking()
                     .Where(t => t.UserId == userId);
+
+                if (!string.IsNullOrWhiteSpace(walletId))
+                    baseQuery = baseQuery.Where(t => t.WalletId == walletId);
 
                 var totalCount = await baseQuery.CountAsync();
 
@@ -243,13 +252,18 @@ namespace Fin.Infra.Repositories
                 return true;
             });
 
-        public async Task<IEnumerable<Transacao>> GetByPeriodAsync(string userId, DateTime startDate, DateTime endDate)
+        public async Task<IEnumerable<Transacao>> GetByPeriodAsync(string userId, DateTime startDate, DateTime endDate, string? walletId = null)
             => await ExecuteAsync(async () =>
             {
-                 return await _context.Transactions
-                    .Where(t => t.UserId == userId 
-                                && t.DataMovimentacao >= startDate 
-                                && t.DataMovimentacao <= endDate)
+                var query = _context.Transactions
+                    .Where(t => t.UserId == userId
+                                && t.DataMovimentacao >= startDate
+                                && t.DataMovimentacao <= endDate);
+
+                if (!string.IsNullOrWhiteSpace(walletId))
+                    query = query.Where(t => t.WalletId == walletId);
+
+                return await query
                         .AsNoTracking()
                         .AsSplitQuery()
                         .OrderByDescending(t => t.DataMovimentacao)

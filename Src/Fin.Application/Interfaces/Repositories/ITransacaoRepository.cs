@@ -8,8 +8,8 @@ namespace Fin.Application.Interfaces.Repositories
         public Task<Transacao> GetByIdAsync(string id, string userId, bool asNoTracking = false);
         public Task<List<Transacao>> GetByParentTransactionId(string parentTrancationId);
         Task<bool> TransactionsExistsByCategoryAsync(string userId, string categoryId);
-        Task<(IEnumerable<Transacao> Items, int TotalCount)> GetPagedAsync(string userId, int page, int pageSize);
-        Task<IEnumerable<Transacao>> GetByPeriodAsync(string userId, DateTime startDate, DateTime endDate);
+        Task<(IEnumerable<Transacao> Items, int TotalCount)> GetPagedAsync(string userId, int page, int pageSize, string? walletId = null);
+        Task<IEnumerable<Transacao>> GetByPeriodAsync(string userId, DateTime startDate, DateTime endDate, string? walletId = null);
         Task<List<SaldoMensalDTO>> GetValuesByMonth(string userId, DateTime dataInicial, DateTime dataFinal);
         public Task<bool> AddAsync(Transacao transaction);
         public Task<bool> AddRangeAsync(List<Transacao> transactions);

@@ -19,6 +19,7 @@ namespace Fin.Api.Configuration
             services.AddMemoryCache();
             services.AddScoped<IUnitOfWork, UnitOfWork>();
             services.AddScoped<ICategoryValidator, CategoryValidator>();
+            services.AddScoped<IFallbackCategoryResolver, FallbackCategoryResolver>();
             services.AddScoped<IWalletResolver, WalletResolver>();
             services.AddScoped<IInvoiceAllocationService, InvoiceAllocationService>();
             services.AddScoped<ITransacaoRepository, TransacaoRepository>();
@@ -27,6 +28,7 @@ namespace Fin.Api.Configuration
             services.AddScoped<ICategoriaService, CategoriaService>();
             services.AddScoped<IWalletRepository, WalletRepository>();
             services.AddScoped<IWalletService, WalletService>();
+            services.AddScoped<IWalletReserveService, WalletReserveService>();
             services.AddScoped<IInstallmentPlanRepository, InstallmentPlanRepository>();
             services.AddScoped<IInstallmentService, InstallmentService>();
             services.AddScoped<IRecurrenceRuleRepository, RecurrenceRuleRepository>();
@@ -35,12 +37,18 @@ namespace Fin.Api.Configuration
             services.AddScoped<ICreditCardService, CreditCardService>();
             services.AddScoped<IInvoiceRepository, InvoiceRepository>();
             services.AddScoped<IInvoiceService, InvoiceService>();
+            services.AddScoped<IMonthlySnapshotRepository, MonthlySnapshotRepository>();
+            services.AddScoped<IReportQueryRepository, ReportQueryRepository>();
+            services.AddScoped<IMonthlySnapshotService, MonthlySnapshotService>();
+            services.AddScoped<IPatrimonyReportService, PatrimonyReportService>();
+            services.AddScoped<IAnalyticsReportService, AnalyticsReportService>();
             services.AddScoped<INotificador, Notificador>();
             services.AddScoped<IUser, AspNetUser>();
             services.AddScoped<IUsuarioRepository, UsuarioRepository>();
             services.AddScoped<IUsuarioService, UsuarioService>();
 
             services.AddHostedService<RecurrenceGenerationHostedService>();
+            services.AddHostedService<MonthlySnapshotHostedService>();
             services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
 
             return services;

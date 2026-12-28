@@ -85,13 +85,13 @@ namespace Fin.Application.Services
         private const int DefaultPageSize = 50;
         private const int MaxPageSize = 200;
 
-        public async Task<PagedResultDTO<TransacaoDTO>> ListTransactionsAsync(string userId, int page = 1, int pageSize = DefaultPageSize)
+        public async Task<PagedResultDTO<TransacaoDTO>> ListTransactionsAsync(string userId, int page = 1, int pageSize = DefaultPageSize, string? walletId = null)
         {
             var normalizedPage = Math.Max(1, page);
             var normalizedPageSize = Math.Clamp(pageSize, 1, MaxPageSize);
 
             var pagedResult = await ExecuteAsync(
-                async () => await _repository.GetPagedAsync(userId, normalizedPage, normalizedPageSize));
+                async () => await _repository.GetPagedAsync(userId, normalizedPage, normalizedPageSize, walletId));
 
             if (_notificador.TemNotificacao() || pagedResult.Items is null)
                 return null;
@@ -126,7 +126,7 @@ namespace Fin.Application.Services
             return _mapper.Map<TransacaoDTO>(transacao);
         }
 
-        public async Task<IEnumerable<TransacaoDTO>> ListTransactionsByPeriodAsync(string userId, DateTime? startDate, DateTime? endDate)
+        public async Task<IEnumerable<TransacaoDTO>> ListTransactionsByPeriodAsync(string userId, DateTime? startDate, DateTime? endDate, string? walletId = null)
         {
             if (startDate is null || endDate is null)
             {
@@ -145,7 +145,7 @@ namespace Fin.Application.Services
 
             var (inicioUtc, fimUtc) = ObterLimitesPeriodoUtc(start, end);
             var transacoes = await ExecuteAsync(
-                async () => await _repository.GetByPeriodAsync(userId, inicioUtc, fimUtc)
+                async () => await _repository.GetByPeriodAsync(userId, inicioUtc, fimUtc, walletId)
                 );
 
             var result = _mapper.Map<IEnumerable<TransacaoDTO>>(transacoes);
@@ -473,6 +473,12 @@ namespace Fin.Application.Services
             if (existente.Nature == TransactionNature.InvoiceSettlement)
                 return RetornaErroProcessamento<TransacaoDTO>("Pagamentos de fatura não podem ser editados diretamente.");
 
+            if (existente.Nature == TransactionNature.Transfer)
+                return RetornaErroProcessamento<TransacaoDTO>("Transferências entre carteiras não podem ser editadas diretamente.");
+
+            if (existente.Nature == TransactionNature.BalanceAdjustment)
+                return RetornaErroProcessamento<TransacaoDTO>("Ajustes de saldo não podem ser editados diretamente.");
+
             transacaoDTO.Id = existente.Id;
             transacaoDTO.UserId = existente.UserId;
             transacaoDTO.Type = existente.Type;
@@ -728,6 +734,50 @@ namespace Fin.Application.Services
 
             if (existing.Nature == TransactionNature.InvoiceSettlement)
                 return RetornaErroProcessamento<bool>("Pagamentos de fatura não podem ser excluídos diretamente.");
+
+            if (existing.Nature == TransactionNature.Transfer)
+            {
+                Transacao? counterpart = null;
+                if (!string.IsNullOrWhiteSpace(existing.RelatedTransactionId))
+                {
+                    counterpart = await ExecuteAsync(
+                        async () => await _repository.GetByIdAsync(existing.RelatedTransactionId, usuarioId));
+                }
+
+                return await ExecuteAsync(() => _unitOfWork.ExecuteInTransactionAsync(async () =>
+                {
+                    if (!string.IsNullOrWhiteSpace(existing.RelatedTransactionId))
+                    {
+                        existing.RelatedTransactionId = null;
+                        if (!await ExecuteAsync(async () => await _repository.UpdateAsync(existing)))
+                            return RetornaErroProcessamento<bool>("Falha ao desvincular transação da transferência!");
+                    }
+
+                    if (counterpart is not null)
+                    {
+                        if (!string.IsNullOrWhiteSpace(counterpart.RelatedTransactionId))
+                        {
+                            counterpart.RelatedTransactionId = null;
+                            if (!await ExecuteAsync(async () => await _repository.UpdateAsync(counterpart)))
+                                return RetornaErroProcessamento<bool>("Falha ao desvincular contraparte da transferência!");
+                        }
+
+                        if (!await ExecuteAsync(async () => await _repository.DeleteAsync(counterpart)))
+                            return RetornaErroProcessamento<bool>("Falha ao excluir contraparte da transferência!");
+                    }
+
+                    if (!await ExecuteAsync(async () => await _repository.DeleteAsync(existing)))
+                        return RetornaErroProcessamento<bool>("Houve um problema ao excluir a transferência!");
+
+                    _logger.LogInformation(
+                        "Transferência excluída atomicamente {TransacaoId} (contraparte: {CounterpartId}) para o usuário {UserId}",
+                        existing.Id,
+                        counterpart?.Id,
+                        usuarioId);
+
+                    return true;
+                }));
+            }
 
             if (existing.ParentTransactionId is not null && existing.Type == TransacaoType.Despesa)
             {

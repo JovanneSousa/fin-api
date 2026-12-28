@@ -358,6 +358,76 @@ namespace Fin.Infra.Migrations
                     b.ToTable("InvoicePayments", (string)null);
                 });
 
+            modelBuilder.Entity("Fin.Domain.Models.MonthlySnapshot", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("ActiveDebtsTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("AvailableCash")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("CalculatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Competence")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<decimal>("CreditCardPassives")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("InvestmentsTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("NetWorth")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("ReservedCash")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("SavingsAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("SavingsRate")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)");
+
+                    b.Property<decimal>("TotalCash")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("TotalExpense")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("TotalIncome")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Competence")
+                        .IsUnique()
+                        .HasDatabaseName("UX_MonthlySnapshots_UserId_Competence");
+
+                    b.ToTable("MonthlySnapshots", (string)null);
+                });
+
             modelBuilder.Entity("Fin.Domain.Models.RecurrenceAmountHistory", b =>
                 {
                     b.Property<string>("Id")
@@ -693,6 +763,66 @@ namespace Fin.Infra.Migrations
                     b.ToTable("Wallets", (string)null);
                 });
 
+            modelBuilder.Entity("Fin.Domain.Models.WalletReserve", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CorId")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("CurrentAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("IconId")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<decimal?>("TargetAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("WalletId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CorId");
+
+                    b.HasIndex("IconId");
+
+                    b.HasIndex("WalletId");
+
+                    b.HasIndex("UserId", "WalletId", "IsActive")
+                        .HasDatabaseName("IX_WalletReserves_UserId_WalletId_IsActive");
+
+                    b.ToTable("WalletReserves", (string)null);
+                });
+
             modelBuilder.Entity("Fin.Domain.Models.Categoria", b =>
                 {
                     b.HasOne("Fin.Domain.Models.Cor", "CorPadrao")
@@ -862,6 +992,17 @@ namespace Fin.Infra.Migrations
                     b.Navigation("Wallet");
                 });
 
+            modelBuilder.Entity("Fin.Domain.Models.MonthlySnapshot", b =>
+                {
+                    b.HasOne("Fin.Domain.Models.Usuario", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Usuario");
+                });
+
             modelBuilder.Entity("Fin.Domain.Models.RecurrenceAmountHistory", b =>
                 {
                     b.HasOne("Fin.Domain.Models.RecurrenceRule", "RecurrenceRule")
@@ -1005,6 +1146,31 @@ namespace Fin.Infra.Migrations
                     b.Navigation("Icon");
                 });
 
+            modelBuilder.Entity("Fin.Domain.Models.WalletReserve", b =>
+                {
+                    b.HasOne("Fin.Domain.Models.Cor", "Cor")
+                        .WithMany()
+                        .HasForeignKey("CorId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Fin.Domain.Models.Icon", "Icon")
+                        .WithMany()
+                        .HasForeignKey("IconId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Fin.Domain.Models.Wallet", "Wallet")
+                        .WithMany("Reserves")
+                        .HasForeignKey("WalletId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Cor");
+
+                    b.Navigation("Icon");
+
+                    b.Navigation("Wallet");
+                });
+
             modelBuilder.Entity("Fin.Domain.Models.Categoria", b =>
                 {
                     b.Navigation("CorCategoriaUsuarios");
@@ -1063,6 +1229,8 @@ namespace Fin.Infra.Migrations
 
             modelBuilder.Entity("Fin.Domain.Models.Wallet", b =>
                 {
+                    b.Navigation("Reserves");
+
                     b.Navigation("Transactions");
                 });
 #pragma warning restore 612, 618

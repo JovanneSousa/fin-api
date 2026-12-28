@@ -18,12 +18,14 @@ namespace Fin.Infra.Data
         public DbSet<CorCategoriaUsuario> CorCategoriaUsuarios { get; set; }
         public DbSet<Usuario> Usuarios { get; set; }
         public DbSet<Wallet> Wallets { get; set; }
+        public DbSet<WalletReserve> WalletReserves { get; set; }
         public DbSet<InstallmentPlan> InstallmentPlans { get; set; }
         public DbSet<RecurrenceRule> RecurrenceRules { get; set; }
         public DbSet<RecurrenceAmountHistory> RecurrenceAmountHistories { get; set; }
         public DbSet<CreditCard> CreditCards { get; set; }
         public DbSet<Invoice> Invoices { get; set; }
         public DbSet<InvoicePayment> InvoicePayments { get; set; }
+        public DbSet<MonthlySnapshot> MonthlySnapshots { get; set; }
 
         protected override void OnModelCreating(ModelBuilder builder)
         {
