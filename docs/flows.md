@@ -127,8 +127,7 @@ stateDiagram-v2
 
 ---
 
-## 8. Planejamento Ativo: Orçamentos, 50/30/20 e Metas (`/api/budgets` e `/api/goals`)
+## 8. Planejamento Ativo: Orçamentos e Regra 50/30/20 (`/api/budgets`)
 
 - **Orçamentos Mensais (`/api/budgets`):** `CategoryBudget` por `(UserId, CategoryId, Competence)` exclusivo para categorias de `Despesa`. O gasto realizado segue o regime de competência (`Accrual`: débito/PIX + cartão − `Refund`, ignorando `InvoiceSettlement`, `Transfer`, `BalanceAdjustment` e `Cancelled`). Status: `Exceeded` (`spent > planned`), `Warning` (`usage >= WarningThresholdPercent`, default `80%`) e `Normal`. Cópia do mês anterior (`POST /api/budgets/copy-previous`) é atômica via `IUnitOfWork` e respeita `overwrite` (default `false`).
 - **Regra 50/30/20 (`/api/budgets/allocation-rule`):** `AllocationRule` por usuário (default virtual `50/30/20`, validação soma `== 100%`, `MonthlyIncomeTarget` opcional como fallback de `IncomeBase` quando a renda do mês ainda é zero). Categorias de despesa suportam `AllocationBucket` (`Essential`, `Want`, `Savings`), com overrides por usuário em categorias padrão via `UserCategoryAllocation`. No resumo (`/summary`), despesas sem balde aparecem em `Unclassified` e `SavingsRealized = SavingsCategoryExpenses + max(0, TotalIncome - TotalExpense)`.
-- **Metas Financeiras Inteligentes (`/api/goals`):** `FinancialGoal` com `TargetDate` opcional e três modos de vínculo (`Manual` com histórico `GoalContribution` via `/contribute` e `/withdraw`, `Wallet` usando saldo `Settled` em tempo real e `WalletReserve` usando saldo da caixinha). Ritmo linear (`±5 pp` para `OnTrack`: `Ahead`, `OnTrack`, `Behind`, `Completed`, `Overdue`), cálculo de `SuggestedMonthlyContribution` e resolução *AI-Ready* em `GET /api/goals/resolve?q=...`.
