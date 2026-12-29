@@ -413,6 +413,25 @@ public class Phase4PlanningBudgetsAndGoalsTests
             defaultExpCat.Id);
         Assert.Null(clearedU1.AllocationBucket);
 
+        // Categoria padrão com DefaultAllocationBucket pré-definido (ex.: Casa -> Essential):
+        // override para Want não afeta user2, e voltar para Essential remove override redundante
+        defaultExpCat.DefaultAllocationBucket = AllocationBucket.Essential;
+        await context.SaveChangesAsync();
+
+        var overrideWantU1 = await catService.AtualizarCategoria(
+            new CategoriaUpdateDTO { AllocationBucket = AllocationBucket.Want },
+            user1.Id,
+            defaultExpCat.Id);
+        Assert.Equal(AllocationBucket.Want, overrideWantU1.AllocationBucket);
+        Assert.Equal(AllocationBucket.Essential, (await catService.ObterCategoriaId(defaultExpCat.Id, user2.Id)).AllocationBucket);
+
+        var backToDefaultU1 = await catService.AtualizarCategoria(
+            new CategoriaUpdateDTO { AllocationBucket = AllocationBucket.Essential },
+            user1.Id,
+            defaultExpCat.Id);
+        Assert.Equal(AllocationBucket.Essential, backToDefaultU1.AllocationBucket);
+        Assert.Empty(context.UserCategoryAllocations.Where(a => a.UserId == user1.Id && a.CategoryId == defaultExpCat.Id).ToList());
+
         // Bloqueia balde em categoria de Renda
         var invalidIncome = await catService.AtualizarCategoria(
             new CategoriaUpdateDTO { AllocationBucket = AllocationBucket.Savings },
