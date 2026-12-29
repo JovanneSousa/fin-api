@@ -8,5 +8,7 @@ namespace Fin.Application.DTOs
         public TransacaoType? Type { get; set; }
         public string? IconId { get; set; }
         public string? CorId { get; set; }
+        public AllocationBucket? AllocationBucket { get; set; }
+        public bool ClearAllocationBucket { get; set; }
     }
 }

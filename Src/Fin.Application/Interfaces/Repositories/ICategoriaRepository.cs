@@ -34,5 +34,9 @@ namespace Fin.Application.Interfaces.Repositories
         Task<bool> SalvaCorPersonalizadaAsync(CorCategoriaUsuario corCategoriaUsuario);
         Task<bool> UpsertCorPersonalizadaAsync(string usuarioId, string categoriaId, string corId);
         Task<bool> RemoverCorPersonalizadaAsync(string usuarioId, string categoriaId);
+
+        // Alocação 50/30/20 (Override por usuário em categorias padrão)
+        Task<bool> UpsertAllocationBucketAsync(string usuarioId, string categoriaId, AllocationBucket bucket);
+        Task<bool> RemoveAllocationBucketAsync(string usuarioId, string categoriaId);
     }
 }

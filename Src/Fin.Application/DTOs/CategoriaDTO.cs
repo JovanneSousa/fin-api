@@ -54,6 +54,11 @@ namespace Fin.Application.DTOs
         /// </summary>
         public bool IsDefault { get; set; }
 
+        /// <summary>
+        /// Balde opcional da regra 50/30/20 (Essential, Want, Savings).
+        /// </summary>
+        public AllocationBucket? AllocationBucket { get; set; }
+
         public static IEnumerable<CategoriaDTO> ToDtoList(IEnumerable<Categoria> categorys)
             => categorys.Select(c => CategoriaDTO.ToDto(c));
 
@@ -69,6 +74,7 @@ namespace Fin.Application.DTOs
                 Type = categoria.Type,
                 UserId = categoria.UserId,
                 IsDefault = categoria.IsDefault,
+                AllocationBucket = categoria.AllocationBucket,
                 IconId = categoria.Icone?.Id ?? categoria.IconId,
                 CorId = categoria.Cor?.Id ?? categoria.CorId,
 
@@ -104,7 +110,8 @@ namespace Fin.Application.DTOs
                 Type = Type,
                 UserId = UserId,
                 IconId = IconId,
-                CorId = CorId
+                CorId = CorId,
+                DefaultAllocationBucket = AllocationBucket
             };
         }
     }

@@ -32,6 +32,8 @@ namespace Fin.Infra.Repositories
                     .Include(c => c.CorCategoriaUsuarios
                         .Where(c => c.UserId == userId))
                         .ThenInclude(c => c.Cor)
+                    .Include(c => c.UserCategoryAllocations
+                        .Where(a => a.UserId == userId))
                     .FirstOrDefaultAsync();
             });
 
@@ -51,6 +53,8 @@ namespace Fin.Infra.Repositories
                                 .Include(c => c.CorCategoriaUsuarios
                                             .Where(c => c.UserId == userId))
                                             .ThenInclude(c => c.Cor)
+                                .Include(c => c.UserCategoryAllocations
+                                            .Where(a => a.UserId == userId))
                                 .Select(c => CategoriaDTO.ToDto(c))
                                 .ToListAsync());
 
@@ -235,6 +239,46 @@ namespace Fin.Infra.Repositories
                     return true;
 
                 _context.CorCategoriaUsuarios.Remove(existente);
+                await SaveChangesAsync();
+                return true;
+            });
+
+        public async Task<bool> UpsertAllocationBucketAsync(string usuarioId, string categoriaId, AllocationBucket bucket)
+            => await ExecuteAsync(async () =>
+            {
+                var existente = await _context.UserCategoryAllocations
+                    .FirstOrDefaultAsync(a => a.UserId == usuarioId && a.CategoryId == categoriaId);
+
+                if (existente is null)
+                {
+                    await _context.UserCategoryAllocations.AddAsync(new UserCategoryAllocation
+                    {
+                        UserId = usuarioId,
+                        CategoryId = categoriaId,
+                        Bucket = bucket,
+                        UpdatedAt = DateTime.UtcNow
+                    });
+                }
+                else if (existente.Bucket != bucket)
+                {
+                    existente.Bucket = bucket;
+                    existente.UpdatedAt = DateTime.UtcNow;
+                }
+
+                await SaveChangesAsync();
+                return true;
+            });
+
+        public async Task<bool> RemoveAllocationBucketAsync(string usuarioId, string categoriaId)
+            => await ExecuteAsync(async () =>
+            {
+                var existente = await _context.UserCategoryAllocations
+                    .FirstOrDefaultAsync(a => a.UserId == usuarioId && a.CategoryId == categoriaId);
+
+                if (existente is null)
+                    return true;
+
+                _context.UserCategoryAllocations.Remove(existente);
                 await SaveChangesAsync();
                 return true;
             });
