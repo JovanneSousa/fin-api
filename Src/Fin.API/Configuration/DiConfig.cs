@@ -42,6 +42,12 @@ namespace Fin.Api.Configuration
             services.AddScoped<IMonthlySnapshotService, MonthlySnapshotService>();
             services.AddScoped<IPatrimonyReportService, PatrimonyReportService>();
             services.AddScoped<IAnalyticsReportService, AnalyticsReportService>();
+            services.AddScoped<ICategoryBudgetRepository, CategoryBudgetRepository>();
+            services.AddScoped<IAllocationRuleRepository, AllocationRuleRepository>();
+            services.AddScoped<IFinancialGoalRepository, FinancialGoalRepository>();
+            services.AddScoped<IBudgetService, BudgetService>();
+            services.AddScoped<IAllocationRuleService, AllocationRuleService>();
+            services.AddScoped<IGoalService, GoalService>();
             services.AddScoped<INotificador, Notificador>();
             services.AddScoped<IUser, AspNetUser>();
             services.AddScoped<IUsuarioRepository, UsuarioRepository>();

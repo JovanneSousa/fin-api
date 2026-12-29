@@ -4,6 +4,7 @@ using Fin.Application.Interfaces;
 using Fin.Application.Interfaces.Repositories;
 using Fin.Application.Interfaces.Services;
 using Fin.Application.Notificacoes;
+using Fin.Domain.Enums;
 using Fin.Domain.Models;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
@@ -49,6 +50,11 @@ namespace Fin.Application.Services
 
         public async Task<CategoriaDTO> CreateCategoriaAsync(string userId, CategoriaDTO categoria)
         {
+            if (categoria.AllocationBucket.HasValue && categoria.Type == TransacaoType.Renda)
+            {
+                return RetornaErroProcessamento<CategoriaDTO>("A classificação de balde de alocação (50/30/20) só pode ser aplicada a categorias de despesa.");
+            }
+
             var category = await ExecuteAsync(
                     async () => await _repository.GetCategoryByNameAndUserIdAsync(userId, categoria.Name, categoria.Type));
 
@@ -246,6 +252,19 @@ namespace Fin.Application.Services
                                 return RetornaErroProcessamento<bool>("Houve um problema ao atualizar a categoria!");
                         }
 
+                        if (categoriaDTO.ClearAllocationBucket || categoriaDTO.AllocationBucket.HasValue)
+                        {
+                            if (categoriaDTO.AllocationBucket.HasValue && categoria.Type == TransacaoType.Renda)
+                                return RetornaErroProcessamento<bool>("A classificação de balde de alocação (50/30/20) só pode ser aplicada a categorias de despesa.");
+
+                            var bucketResult = categoriaDTO.ClearAllocationBucket
+                                ? await ExecuteAsync(() => _repository.RemoveAllocationBucketAsync(userId, categoria.Id))
+                                : await ExecuteAsync(() => _repository.UpsertAllocationBucketAsync(userId, categoria.Id, categoriaDTO.AllocationBucket!.Value));
+
+                            if (!bucketResult)
+                                return RetornaErroProcessamento<bool>("Houve um problema ao atualizar a categoria!");
+                        }
+
                         return true;
                     }));
 
@@ -299,8 +318,25 @@ namespace Fin.Application.Services
                     }
                 }
 
+                var mapped = _mapper.Map(categoriaDTO, categoria);
+                if (categoriaDTO.ClearAllocationBucket)
+                {
+                    mapped.DefaultAllocationBucket = null;
+                }
+                else if (categoriaDTO.AllocationBucket.HasValue)
+                {
+                    if (targetType == TransacaoType.Renda)
+                        return RetornaErroProcessamento<CategoriaDTO>("A classificação de balde de alocação (50/30/20) só pode ser aplicada a categorias de despesa.");
+
+                    mapped.DefaultAllocationBucket = categoriaDTO.AllocationBucket.Value;
+                }
+                else if (targetType == TransacaoType.Renda)
+                {
+                    mapped.DefaultAllocationBucket = null;
+                }
+
                 var result = await ExecuteAsync(
-                    async () => await _repository.UpdateAsync(_mapper.Map(categoriaDTO, categoria))
+                    async () => await _repository.UpdateAsync(mapped)
                     );
 
                 if (!result)
