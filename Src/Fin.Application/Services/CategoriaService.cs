@@ -257,7 +257,11 @@ namespace Fin.Application.Services
                             if (categoriaDTO.AllocationBucket.HasValue && categoria.Type == TransacaoType.Renda)
                                 return RetornaErroProcessamento<bool>("A classificação de balde de alocação (50/30/20) só pode ser aplicada a categorias de despesa.");
 
-                            var bucketResult = categoriaDTO.ClearAllocationBucket
+                            var shouldRemoveOverride = categoriaDTO.ClearAllocationBucket
+                                || (categoriaDTO.AllocationBucket.HasValue
+                                    && categoria.DefaultAllocationBucket == categoriaDTO.AllocationBucket.Value);
+
+                            var bucketResult = shouldRemoveOverride
                                 ? await ExecuteAsync(() => _repository.RemoveAllocationBucketAsync(userId, categoria.Id))
                                 : await ExecuteAsync(() => _repository.UpsertAllocationBucketAsync(userId, categoria.Id, categoriaDTO.AllocationBucket!.Value));
 
