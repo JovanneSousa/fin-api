@@ -26,6 +26,11 @@ namespace Fin.Infra.Data
         public DbSet<Invoice> Invoices { get; set; }
         public DbSet<InvoicePayment> InvoicePayments { get; set; }
         public DbSet<MonthlySnapshot> MonthlySnapshots { get; set; }
+        public DbSet<UserCategoryAllocation> UserCategoryAllocations { get; set; }
+        public DbSet<CategoryBudget> CategoryBudgets { get; set; }
+        public DbSet<AllocationRule> AllocationRules { get; set; }
+        public DbSet<FinancialGoal> FinancialGoals { get; set; }
+        public DbSet<GoalContribution> GoalContributions { get; set; }
 
         protected override void OnModelCreating(ModelBuilder builder)
         {

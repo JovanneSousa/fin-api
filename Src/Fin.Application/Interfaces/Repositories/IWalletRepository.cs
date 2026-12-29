@@ -17,6 +17,7 @@ public interface IWalletRepository
 
     // WalletReserves (Caixinhas)
     Task<WalletReserve?> GetReserveByIdAsync(string reserveId, string walletId, string userId, bool asNoTracking = true, CancellationToken ct = default);
+    Task<WalletReserve?> GetReserveByIdForUserAsync(string reserveId, string userId, bool asNoTracking = true, CancellationToken ct = default);
     Task<IReadOnlyList<WalletReserve>> GetActiveReservesByWalletIdAsync(string walletId, string userId, CancellationToken ct = default);
     Task<IReadOnlyList<WalletReserve>> GetActiveReservesByUserIdAsync(string userId, CancellationToken ct = default);
     Task<bool> AddReserveAsync(WalletReserve reserve, CancellationToken ct = default);

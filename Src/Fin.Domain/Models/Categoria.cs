@@ -26,5 +26,12 @@ namespace Fin.Domain.Models
             = new List<CorCategoriaUsuario>();
         [NotMapped]
         public Cor Cor => CorCategoriaUsuarios.FirstOrDefault()?.Cor ?? CorPadrao;
+
+        public AllocationBucket? DefaultAllocationBucket { get; set; }
+        public ICollection<UserCategoryAllocation> UserCategoryAllocations { get; set; }
+            = new List<UserCategoryAllocation>();
+        [NotMapped]
+        public AllocationBucket? AllocationBucket
+            => UserCategoryAllocations.FirstOrDefault()?.Bucket ?? DefaultAllocationBucket;
     }
 }
