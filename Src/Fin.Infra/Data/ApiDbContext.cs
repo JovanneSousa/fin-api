@@ -29,8 +29,6 @@ namespace Fin.Infra.Data
         public DbSet<UserCategoryAllocation> UserCategoryAllocations { get; set; }
         public DbSet<CategoryBudget> CategoryBudgets { get; set; }
         public DbSet<AllocationRule> AllocationRules { get; set; }
-        public DbSet<FinancialGoal> FinancialGoals { get; set; }
-        public DbSet<GoalContribution> GoalContributions { get; set; }
 
         protected override void OnModelCreating(ModelBuilder builder)
         {

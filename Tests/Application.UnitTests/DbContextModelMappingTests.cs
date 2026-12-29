@@ -161,17 +161,6 @@ namespace Application.UnitTests
             Assert.Equal(
                 new[] { nameof(UserCategoryAllocation.UserId), nameof(UserCategoryAllocation.CategoryId) },
                 allocOverride.FindPrimaryKey()!.Properties.Select(p => p.Name).ToArray());
-
-            var goalEntity = context.Model.FindEntityType(typeof(FinancialGoal))!;
-            Assert.Equal(18, goalEntity.FindProperty(nameof(FinancialGoal.TargetAmount))!.GetPrecision());
-            Assert.Equal(2, goalEntity.FindProperty(nameof(FinancialGoal.TargetAmount))!.GetScale());
-            var goalWalletFk = goalEntity.GetForeignKeys().Single(fk => fk.PrincipalEntityType.ClrType == typeof(Wallet));
-            Assert.Equal(DeleteBehavior.SetNull, goalWalletFk.DeleteBehavior);
-
-            var contribEntity = context.Model.FindEntityType(typeof(GoalContribution))!;
-            Assert.Equal(18, contribEntity.FindProperty(nameof(GoalContribution.Amount))!.GetPrecision());
-            var contribGoalFk = contribEntity.GetForeignKeys().Single(fk => fk.PrincipalEntityType.ClrType == typeof(FinancialGoal));
-            Assert.Equal(DeleteBehavior.Cascade, contribGoalFk.DeleteBehavior);
         }
     }
 }

@@ -136,16 +136,6 @@ public class WalletRepository : BaseRepository, IWalletRepository
                 r => r.Id == reserveId && r.WalletId == walletId && r.UserId == userId && r.IsActive, ct);
         });
 
-    public async Task<WalletReserve?> GetReserveByIdForUserAsync(string reserveId, string userId, bool asNoTracking = true, CancellationToken ct = default)
-        => await ExecuteAsync(async () =>
-        {
-            IQueryable<WalletReserve> query = _context.WalletReserves;
-            if (asNoTracking) query = query.AsNoTracking();
-
-            return await query.FirstOrDefaultAsync(
-                r => r.Id == reserveId && r.UserId == userId && r.IsActive, ct);
-        });
-
     public async Task<IReadOnlyList<WalletReserve>> GetActiveReservesByWalletIdAsync(string walletId, string userId, CancellationToken ct = default)
         => await ExecuteAsync(async () =>
             await _context.WalletReserves
