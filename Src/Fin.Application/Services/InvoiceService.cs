@@ -123,6 +123,7 @@ public class InvoiceService : BaseService, IInvoiceService
         var settlementCategoryId = await _fallbackCategoryResolver.ResolveFallbackCategoryIdAsync(
             userId,
             preferredCategoryId: invoice.Transactions.FirstOrDefault()?.CategoriaId,
+            nature: TransactionNature.InvoiceSettlement,
             ct: ct);
 
         if (string.IsNullOrWhiteSpace(settlementCategoryId))

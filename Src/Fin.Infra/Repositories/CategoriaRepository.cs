@@ -37,12 +37,18 @@ namespace Fin.Infra.Repositories
                     .FirstOrDefaultAsync();
             });
 
+        public async Task<Categoria?> GetSystemCategoryByNameAsync(string name, CancellationToken ct = default)
+            => await ExecuteAsync(async () =>
+                await _context.Categories
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(c => c.IsSystem && c.Name.ToLower() == name.ToLower(), ct));
+
         public async Task<IEnumerable<CategoriaDTO>> GetAllAsync(string userId)
             => await ExecuteAsync(
                 async () => await _context.Categories
                                 .AsNoTracking()
                                 .AsSplitQuery()
-                                .Where(c => (c.UserId == userId || c.IsDefault) &&  
+                                .Where(c => !c.IsSystem && (c.UserId == userId || c.IsDefault) &&  
                                     !_context.UserHiddenCategories
                                         .Any(h => h.UserId == userId && h.CategoryId == c.Id))
                                 .Include(c => c.IconePadrao)

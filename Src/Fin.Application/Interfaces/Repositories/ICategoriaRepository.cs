@@ -8,6 +8,7 @@ namespace Fin.Application.Interfaces.Repositories
     {
         // Categorias
         Task<Categoria> GetByIdAsync(string id, string userId, bool asNoTracking = false);
+        Task<Categoria?> GetSystemCategoryByNameAsync(string name, CancellationToken ct = default);
         Task<Categoria> GetCategoryByNameAndUserIdAsync(string userId, string categoryName, TransacaoType categoryType);
         Task<IEnumerable<CategoriaDTO>> GetAllAsync(string userId);
         Task<Categoria> AddAsync(Categoria categoria);

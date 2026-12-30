@@ -238,7 +238,7 @@ public class WalletService : BaseService, IWalletService
                 $"Saldo livre insuficiente na carteira de origem ({sourceAvailableBalance:F2}) para transferir {amount:F2}. Resgate valores das caixinhas antes se necessário!");
 
         var fallbackCategoryId = _fallbackCategoryResolver is not null
-            ? await _fallbackCategoryResolver.ResolveFallbackCategoryIdAsync(userId, ct: ct)
+            ? await _fallbackCategoryResolver.ResolveFallbackCategoryIdAsync(userId, nature: TransactionNature.Transfer, ct: ct)
             : null;
         if (string.IsNullOrWhiteSpace(fallbackCategoryId))
             return RetornaErroProcessamento<TransferBetweenWalletsResponse>("Nenhuma categoria disponível para registrar a transferência!");
@@ -364,7 +364,7 @@ public class WalletService : BaseService, IWalletService
         }
 
         var fallbackCategoryId = _fallbackCategoryResolver is not null
-            ? await _fallbackCategoryResolver.ResolveFallbackCategoryIdAsync(userId, ct: ct)
+            ? await _fallbackCategoryResolver.ResolveFallbackCategoryIdAsync(userId, nature: TransactionNature.BalanceAdjustment, ct: ct)
             : null;
         if (string.IsNullOrWhiteSpace(fallbackCategoryId))
             return RetornaErroProcessamento<AdjustWalletBalanceResponse>("Nenhuma categoria disponível para registrar o ajuste de saldo!");
