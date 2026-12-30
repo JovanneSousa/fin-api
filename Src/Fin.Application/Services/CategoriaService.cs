@@ -245,7 +245,8 @@ namespace Fin.Application.Services
             if (TentouAlterarNomeOuTipoPadrao(categoria, categoriaDTO))
             {
                 _logger.LogWarning("Tentativa inválida de alterar nome/tipo da categoria padrão {CategoriaId} pelo usuário {UserId}", categoriaId, userId);
-                return RetornaErroProcessamento<bool>("Não é possivel atualizar o nome ou tipo de uma categoria padrão!");
+                RetornaErroProcessamento<CategoriaDTO>("Não é possivel atualizar o nome ou tipo de uma categoria padrão!");
+                return false;
             }
 
             return await ExecuteAsync(() =>
@@ -303,7 +304,8 @@ namespace Fin.Application.Services
             if (categoria.UserId != userId)
             {
                 _logger.LogWarning("Tentativa não autorizada de atualizar categoria {CategoriaId} pelo usuário {UserId}", categoriaId, userId);
-                return RetornaErroProcessamento<bool>("Você não tem permissão para atualizar esta categoria.");
+                RetornaErroProcessamento<CategoriaDTO>("Você não tem permissão para atualizar esta categoria.");
+                return false;
             }
 
             var targetName = string.IsNullOrWhiteSpace(categoriaDTO.Name) ? categoria.Name : categoriaDTO.Name;
@@ -320,7 +322,8 @@ namespace Fin.Application.Services
                 if (hasTransactions)
                 {
                     _logger.LogWarning("Alteração de tipo da categoria {CategoriaId} bloqueada por possuir transações associadas [UserId: {UserId}]", categoriaId, userId);
-                    return RetornaErroProcessamento<bool>("Não é possível alterar o tipo de uma categoria associada a transações.");
+                    RetornaErroProcessamento<CategoriaDTO>("Não é possível alterar o tipo de uma categoria associada a transações.");
+                    return false;
                 }
             }
 
@@ -340,7 +343,8 @@ namespace Fin.Application.Services
                     if (!isHidden)
                     {
                         _logger.LogWarning("Atualização da categoria {CategoriaId} bloqueada por duplicidade [Tipo: {Tipo}, UserId: {UserId}]", categoriaId, targetType, userId);
-                        return RetornaErroProcessamento<bool>("Categoria já existe para este usuário.");
+                        RetornaErroProcessamento<CategoriaDTO>("Categoria já existe para este usuário.");
+                        return false;
                     }
                 }
             }
@@ -352,7 +356,7 @@ namespace Fin.Application.Services
             }
             else if (categoriaDTO.AllocationBucket.HasValue)
             {
-                if (!ValidarAllocationBucket<bool>(targetType, categoriaDTO.AllocationBucket))
+                if (!ValidarAllocationBucket<CategoriaDTO>(targetType, categoriaDTO.AllocationBucket))
                     return false;
 
                 mapped.DefaultAllocationBucket = categoriaDTO.AllocationBucket.Value;
@@ -369,7 +373,8 @@ namespace Fin.Application.Services
             if (!result)
             {
                 _logger.LogError("Falha ao atualizar categoria {CategoriaId} para o usuário {UserId}", categoriaId, userId);
-                return RetornaErroProcessamento<bool>("Houve um problema ao atualizar a categoria!");
+                RetornaErroProcessamento<CategoriaDTO>("Houve um problema ao atualizar a categoria!");
+                return false;
             }
 
             return true;
