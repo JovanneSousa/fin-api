@@ -1,0 +1,3 @@
+{
+  "install": "dotnet tool restore && dotnet restore"
+}
