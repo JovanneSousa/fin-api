@@ -48,17 +48,13 @@ public class AllocationRuleService : BaseService, IAllocationRuleService
         var candidate = AllocationRule.CreateDefault(userId);
         candidate.UpdateRule(request.EssentialPercent, request.WantPercent, request.SavingsPercent, request.MonthlyIncomeTarget);
 
-        if (!candidate.IsValidAllocation())
-        {
-            if (request.EssentialPercent < 0m || request.WantPercent < 0m || request.SavingsPercent < 0m)
-                return RetornaErroProcessamento<AllocationRuleResponse>("Os percentuais da regra de alocação não podem ser negativos.");
-
-            if (request.MonthlyIncomeTarget.HasValue && request.MonthlyIncomeTarget.Value < 0m)
-                return RetornaErroProcessamento<AllocationRuleResponse>("A renda mensal estimada não pode ser negativa.");
-
-            var sum = CompetenceExpenseHelper.RoundMoney(request.EssentialPercent + request.WantPercent + request.SavingsPercent);
-            return RetornaErroProcessamento<AllocationRuleResponse>($"A soma dos percentuais deve ser exatamente 100% (atual: {sum:F2}%).");
-        }
+        var validationError = AllocationRule.ValidateAllocation(
+            candidate.EssentialPercent,
+            candidate.WantPercent,
+            candidate.SavingsPercent,
+            candidate.MonthlyIncomeTarget);
+        if (validationError is not null)
+            return RetornaErroProcessamento<AllocationRuleResponse>(validationError);
 
         var existing = await ExecuteAsync(() => _allocationRuleRepository.GetByUserIdAsync(userId, asNoTracking: false, ct));
         if (_notificador.TemNotificacao())
