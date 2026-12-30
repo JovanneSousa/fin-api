@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Application.UnitTests;
 
-public class Phase4PlanningBudgetsAndGoalsTests
+public class Phase4PlanningBudgetsTests
 {
     private static (ApiDbContext Context, SqliteConnection Connection) CreateSqliteContext()
     {
