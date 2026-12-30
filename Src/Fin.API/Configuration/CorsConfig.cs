@@ -21,7 +21,7 @@ namespace Fin.Api.Configuration
                 {
                     policy
                         .WithOrigins(allowedOrigin)
-                        .WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+                        .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                         .WithHeaders("Authorization", "Content-Type", "Accept", CorrelationIdMiddleware.CorrelationHeader)
                         .AllowCredentials()
                         .WithExposedHeaders(CorrelationIdMiddleware.CorrelationHeader);

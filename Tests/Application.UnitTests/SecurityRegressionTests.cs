@@ -133,20 +133,30 @@ public class SecurityRegressionTests
     }
 
     [Fact]
-    public async Task Cors_PreflightComMetodoNaoAutorizado_NaoDevePermitirPatch()
+    public async Task Cors_Preflight_DevePermitirPatchENaoPermitirTrace()
     {
         await using var app = await CreateSecurityPipelineAppAsync();
         using var client = app.GetTestClient();
 
-        using var preflightReq = new HttpRequestMessage(HttpMethod.Options, "/api/transacoes");
-        preflightReq.Headers.Add("Origin", "https://fin.example.com");
-        preflightReq.Headers.Add("Access-Control-Request-Method", "PATCH");
-        var preflightRes = await client.SendAsync(preflightReq);
+        using var patchPreflight = new HttpRequestMessage(HttpMethod.Options, "/api/transacoes");
+        patchPreflight.Headers.Add("Origin", "https://fin.example.com");
+        patchPreflight.Headers.Add("Access-Control-Request-Method", "PATCH");
+        var patchRes = await client.SendAsync(patchPreflight);
 
-        var allowedMethods = preflightRes.Headers.TryGetValues("Access-Control-Allow-Methods", out var values)
+        var allowedMethods = patchRes.Headers.TryGetValues("Access-Control-Allow-Methods", out var values)
             ? string.Join(",", values)
             : string.Empty;
-        Assert.DoesNotContain("PATCH", allowedMethods, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("PATCH", allowedMethods, StringComparison.OrdinalIgnoreCase);
+
+        using var tracePreflight = new HttpRequestMessage(HttpMethod.Options, "/api/transacoes");
+        tracePreflight.Headers.Add("Origin", "https://fin.example.com");
+        tracePreflight.Headers.Add("Access-Control-Request-Method", "TRACE");
+        var traceRes = await client.SendAsync(tracePreflight);
+
+        var traceAllowed = traceRes.Headers.TryGetValues("Access-Control-Allow-Methods", out var traceValues)
+            ? string.Join(",", traceValues)
+            : string.Empty;
+        Assert.DoesNotContain("TRACE", traceAllowed, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
