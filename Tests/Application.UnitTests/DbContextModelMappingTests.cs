@@ -137,5 +137,30 @@ namespace Application.UnitTests
             Assert.False(userFk.IsRequired);
             Assert.Equal(DeleteBehavior.Cascade, userFk.DeleteBehavior);
         }
+
+        [Fact]
+        public void Phase4Entities_ShouldConfigureUniqueIndexes_CompositeKeys_AndPrecisions()
+        {
+            using var context = CreateContext();
+
+            var budgetEntity = context.Model.FindEntityType(typeof(CategoryBudget))!;
+            var budgetUnique = budgetEntity.GetIndexes()
+                .SingleOrDefault(i => i.GetDatabaseName() == "UX_CategoryBudgets_UserId_CategoryId_Competence");
+            Assert.NotNull(budgetUnique);
+            Assert.True(budgetUnique!.IsUnique);
+            Assert.Equal(18, budgetEntity.FindProperty(nameof(CategoryBudget.PlannedAmount))!.GetPrecision());
+            Assert.Equal(2, budgetEntity.FindProperty(nameof(CategoryBudget.PlannedAmount))!.GetScale());
+
+            var ruleEntity = context.Model.FindEntityType(typeof(AllocationRule))!;
+            var ruleUnique = ruleEntity.GetIndexes()
+                .SingleOrDefault(i => i.GetDatabaseName() == "UX_AllocationRules_UserId");
+            Assert.NotNull(ruleUnique);
+            Assert.True(ruleUnique!.IsUnique);
+
+            var allocOverride = context.Model.FindEntityType(typeof(UserCategoryAllocation))!;
+            Assert.Equal(
+                new[] { nameof(UserCategoryAllocation.UserId), nameof(UserCategoryAllocation.CategoryId) },
+                allocOverride.FindPrimaryKey()!.Properties.Select(p => p.Name).ToArray());
+        }
     }
 }

@@ -22,6 +22,46 @@ namespace Fin.Infra.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Fin.Domain.Models.AllocationRule", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("EssentialPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<decimal?>("MonthlyIncomeTarget")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("SavingsPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("WantPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_AllocationRules_UserId");
+
+                    b.ToTable("AllocationRules", (string)null);
+                });
+
             modelBuilder.Entity("Fin.Domain.Models.Categoria", b =>
                 {
                     b.Property<string>("Id")
@@ -29,6 +69,9 @@ namespace Fin.Infra.Migrations
 
                     b.Property<string>("CorId")
                         .HasColumnType("text");
+
+                    b.Property<int?>("DefaultAllocationBucket")
+                        .HasColumnType("integer");
 
                     b.Property<string>("IconId")
                         .HasColumnType("text");
@@ -57,6 +100,52 @@ namespace Fin.Infra.Migrations
                         .HasDatabaseName("IX_Categories_UserId_IsDefault");
 
                     b.ToTable("Categories", (string)null);
+                });
+
+            modelBuilder.Entity("Fin.Domain.Models.CategoryBudget", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CategoryId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Competence")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("PlannedAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("WarningThresholdPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("UserId", "Competence")
+                        .HasDatabaseName("IX_CategoryBudgets_UserId_Competence");
+
+                    b.HasIndex("UserId", "CategoryId", "Competence")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CategoryBudgets_UserId_CategoryId_Competence");
+
+                    b.ToTable("CategoryBudgets", (string)null);
                 });
 
             modelBuilder.Entity("Fin.Domain.Models.Cor", b =>
@@ -661,6 +750,27 @@ namespace Fin.Infra.Migrations
                     b.ToTable("Transactions", (string)null);
                 });
 
+            modelBuilder.Entity("Fin.Domain.Models.UserCategoryAllocation", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CategoryId")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Bucket")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId", "CategoryId");
+
+                    b.HasIndex("CategoryId");
+
+                    b.ToTable("UserCategoryAllocations", (string)null);
+                });
+
             modelBuilder.Entity("Fin.Domain.Models.UserHiddenCategory", b =>
                 {
                     b.Property<string>("UserId")
@@ -823,6 +933,15 @@ namespace Fin.Infra.Migrations
                     b.ToTable("WalletReserves", (string)null);
                 });
 
+            modelBuilder.Entity("Fin.Domain.Models.AllocationRule", b =>
+                {
+                    b.HasOne("Fin.Domain.Models.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Fin.Domain.Models.Categoria", b =>
                 {
                     b.HasOne("Fin.Domain.Models.Cor", "CorPadrao")
@@ -843,6 +962,23 @@ namespace Fin.Infra.Migrations
                     b.Navigation("CorPadrao");
 
                     b.Navigation("IconePadrao");
+                });
+
+            modelBuilder.Entity("Fin.Domain.Models.CategoryBudget", b =>
+                {
+                    b.HasOne("Fin.Domain.Models.Categoria", "Category")
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Fin.Domain.Models.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Category");
                 });
 
             modelBuilder.Entity("Fin.Domain.Models.CorCategoriaUsuario", b =>
@@ -1104,6 +1240,25 @@ namespace Fin.Infra.Migrations
                     b.Navigation("Wallet");
                 });
 
+            modelBuilder.Entity("Fin.Domain.Models.UserCategoryAllocation", b =>
+                {
+                    b.HasOne("Fin.Domain.Models.Categoria", "Categoria")
+                        .WithMany("UserCategoryAllocations")
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Fin.Domain.Models.Usuario", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Categoria");
+
+                    b.Navigation("Usuario");
+                });
+
             modelBuilder.Entity("Fin.Domain.Models.UserHiddenCategory", b =>
                 {
                     b.HasOne("Fin.Domain.Models.Categoria", "Category")
@@ -1178,6 +1333,8 @@ namespace Fin.Infra.Migrations
                     b.Navigation("IconeCategoriaUsuario");
 
                     b.Navigation("Transacoes");
+
+                    b.Navigation("UserCategoryAllocations");
                 });
 
             modelBuilder.Entity("Fin.Domain.Models.Cor", b =>

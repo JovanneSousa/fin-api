@@ -124,3 +124,10 @@ stateDiagram-v2
 | **Transporte de Saldo** | `POST /api/invoices/{id}/carry-over` | Extrai `RemainingBalance`, fecha a fatura atual (`Closed`, `PaidAmount = NetDueAmount` para evitar dupla contagem no limite comprometido) e soma em `CarriedOverAmount` da próxima fatura. |
 | **Estorno na Fatura** | `POST /api/invoices/{id}/refund` | Bloqueia fatura já `Paid`, valida categoria de despesa ativa, cria `Transacao` (`Nature = Refund`) na fatura e recalcula `TotalAmount`. |
 | **Antecipação de Parcelas** | `POST /api/invoices/{id}/anticipate` | Exige fatura destino `Open`, todas as parcelas de `Nature == Expense`, pertencentes ao **mesmo cartão**, em faturas **futuras `Open`** (`source.Competence > target.Competence`), desconto `<= soma`, e categoria de desconto válida. Move as parcelas, lança desconto opcional (`Refund`) e recalcula todas as faturas afetadas. |
+
+---
+
+## 8. Planejamento Ativo: Orçamentos e Regra 50/30/20 (`/api/budgets`)
+
+- **Orçamentos Mensais (`/api/budgets`):** `CategoryBudget` por `(UserId, CategoryId, Competence)` exclusivo para categorias de `Despesa`. O gasto realizado segue o regime de competência (`Accrual`: débito/PIX + cartão − `Refund`, ignorando `InvoiceSettlement`, `Transfer`, `BalanceAdjustment` e `Cancelled`). Status: `Exceeded` (`spent > planned`), `Warning` (`usage >= WarningThresholdPercent`, default `80%`) e `Normal`. Cópia do mês anterior (`POST /api/budgets/copy-previous`) é atômica via `IUnitOfWork` e respeita `overwrite` (default `false`).
+- **Regra 50/30/20 (`/api/budgets/allocation-rule`):** `AllocationRule` por usuário (default virtual `50/30/20`, validação soma `== 100%`, `MonthlyIncomeTarget` opcional como fallback de `IncomeBase` quando a renda do mês ainda é zero). Categorias de despesa suportam `AllocationBucket` (`Essential`, `Want`, `Savings`), com overrides por usuário em categorias padrão via `UserCategoryAllocation`. No resumo (`/summary`), despesas sem balde aparecem em `Unclassified` e `SavingsRealized = SavingsCategoryExpenses + max(0, TotalIncome - TotalExpense)`.
