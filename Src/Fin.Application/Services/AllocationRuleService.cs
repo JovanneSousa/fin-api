@@ -109,9 +109,10 @@ public class AllocationRuleService : BaseService, IAllocationRuleService
         var (essentialRealized, wantRealized, savingsCategoryRealized, unclassifiedTotal, unclassifiedCategories) =
             GroupExpensesByBucket(spentByCategory, categoryMap);
 
-        // Poupança realizada = despesas explicitamente marcadas como Savings + sobra líquida real (nunca fictícia)
-        var residualSavings = Math.Max(0m, CompetenceExpenseHelper.RoundMoney(totalIncome - totalExpense));
-        var savingsRealized = CompetenceExpenseHelper.RoundMoney(savingsCategoryRealized + residualSavings);
+        // Poupança realizada = apenas lançamentos explícitos em categorias do balde Savings
+        // A sobra líquida real (receita - despesa) é reportada separadamente como saldo livre (UnallocatedAmount)
+        var savingsRealized = CompetenceExpenseHelper.RoundMoney(savingsCategoryRealized);
+        var unallocatedAmount = Math.Max(0m, CompetenceExpenseHelper.RoundMoney(totalIncome - totalExpense));
 
         var (incomeBase, incomeBaseSource) = ResolveIncomeBase(totalIncome, ruleDto.MonthlyIncomeTarget);
 
@@ -126,6 +127,10 @@ public class AllocationRuleService : BaseService, IAllocationRuleService
             ? CompetenceExpenseHelper.RoundMoney((unclassifiedTotal / incomeBase) * 100m)
             : 0m;
 
+        var unallocatedPercent = incomeBase > 0m
+            ? CompetenceExpenseHelper.RoundMoney((unallocatedAmount / incomeBase) * 100m)
+            : 0m;
+
         return new AllocationSummaryResponse
         {
             Competence = targetCompetence,
@@ -137,6 +142,8 @@ public class AllocationRuleService : BaseService, IAllocationRuleService
             Buckets = buckets,
             UnclassifiedAmount = unclassifiedTotal,
             UnclassifiedPercentOfIncome = unclassifiedPercent,
+            UnallocatedAmount = unallocatedAmount,
+            UnallocatedPercentOfIncome = unallocatedPercent,
             UnclassifiedCategories = unclassifiedCategories.OrderByDescending(c => c.Amount).ToList()
         };
     }

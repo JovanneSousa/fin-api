@@ -354,7 +354,7 @@ public class Phase4PlanningBudgetsTests
         Assert.Equal(0m, summaryNoIncome.Buckets.Single(b => b.Bucket == AllocationBucket.Savings).RealizedAmount);
 
         // Cenário 2: lança renda 10000 + Lazer 1500 + Aportes (Savings) 1000 + Outros (Unclassified) 500
-        // TotalExpense = 1500 + 1500 + 1000 + 500 = 4500; Residual = 5500; SavingsRealized = 1000 + 5500 = 6500
+        // TotalExpense = 1500 + 1500 + 1000 + 500 = 4500; Unallocated = 5500; SavingsRealized = 1000 (explícito, sem somar sobra livre)
         context.Transactions.AddRange(
             new Transacao { UserId = user.Id, CategoriaId = incomeCat.Id, WalletId = wallet.Id, Type = TransacaoType.Renda, Nature = TransactionNature.Income, Status = TransactionStatus.Settled, Titulo = "Salário", Valor = 10000m, DataMovimentacao = dtAug, Competence = "2026-08" },
             new Transacao { UserId = user.Id, CategoriaId = leisureCat.Id, WalletId = wallet.Id, Type = TransacaoType.Despesa, Nature = TransactionNature.Expense, Status = TransactionStatus.Settled, Titulo = "Viagem", Valor = 1500m, DataMovimentacao = dtAug, Competence = "2026-08" },
@@ -369,10 +369,35 @@ public class Phase4PlanningBudgetsTests
         Assert.Equal(10000m, summaryActual.IncomeBase);
         Assert.Equal(1500m, summaryActual.Buckets.Single(b => b.Bucket == AllocationBucket.Essential).RealizedAmount);
         Assert.Equal(1500m, summaryActual.Buckets.Single(b => b.Bucket == AllocationBucket.Want).RealizedAmount);
-        Assert.Equal(6500m, summaryActual.Buckets.Single(b => b.Bucket == AllocationBucket.Savings).RealizedAmount);
-        Assert.Equal("OnTarget", summaryActual.Buckets.Single(b => b.Bucket == AllocationBucket.Savings).Status);
+        Assert.Equal(1000m, summaryActual.Buckets.Single(b => b.Bucket == AllocationBucket.Savings).RealizedAmount);
+        Assert.Equal("BelowTarget", summaryActual.Buckets.Single(b => b.Bucket == AllocationBucket.Savings).Status);
+        Assert.Equal(5500m, summaryActual.UnallocatedAmount);
+        Assert.Equal(55m, summaryActual.UnallocatedPercentOfIncome);
         Assert.Equal(500m, summaryActual.UnclassifiedAmount);
         Assert.Single(summaryActual.UnclassifiedCategories);
+
+        // Cenário 3: novo aporte explícito de 1000 em Poupança atinge alvo de 20% (2000) e reduz saldo livre para 4500
+        context.Transactions.Add(new Transacao
+        {
+            UserId = user.Id,
+            CategoriaId = savingsCat.Id,
+            WalletId = wallet.Id,
+            Type = TransacaoType.Despesa,
+            Nature = TransactionNature.Expense,
+            Status = TransactionStatus.Settled,
+            Titulo = "CDB",
+            Valor = 1000m,
+            DataMovimentacao = dtAug,
+            Competence = "2026-08"
+        });
+        await context.SaveChangesAsync();
+
+        var summaryAfterContribution = await service.GetAllocationSummaryAsync(user.Id, "2026-08");
+        Assert.NotNull(summaryAfterContribution);
+        Assert.Equal(2000m, summaryAfterContribution!.Buckets.Single(b => b.Bucket == AllocationBucket.Savings).RealizedAmount);
+        Assert.Equal("OnTarget", summaryAfterContribution.Buckets.Single(b => b.Bucket == AllocationBucket.Savings).Status);
+        Assert.Equal(4500m, summaryAfterContribution.UnallocatedAmount);
+        Assert.Equal(45m, summaryAfterContribution.UnallocatedPercentOfIncome);
     }
 
     [Fact]

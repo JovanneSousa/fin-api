@@ -113,5 +113,7 @@ public record AllocationSummaryResponse
     public IReadOnlyList<AllocationBucketSummaryDto> Buckets { get; init; } = Array.Empty<AllocationBucketSummaryDto>();
     public decimal UnclassifiedAmount { get; init; }
     public decimal UnclassifiedPercentOfIncome { get; init; }
+    public decimal UnallocatedAmount { get; init; }
+    public decimal UnallocatedPercentOfIncome { get; init; }
     public IReadOnlyList<UnclassifiedCategoryExpenseDto> UnclassifiedCategories { get; init; } = Array.Empty<UnclassifiedCategoryExpenseDto>();
 }
