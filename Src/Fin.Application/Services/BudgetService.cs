@@ -245,7 +245,8 @@ public class BudgetService : BaseService, IBudgetService
             CopiedCount = copiedCount,
             OverwrittenCount = overwrittenCount,
             SkippedCount = skippedCount,
-            Items = updatedSummary?.Items ?? Array.Empty<CategoryBudgetItemResponse>()
+            Items = updatedSummary?.Items ?? Array.Empty<CategoryBudgetItemResponse>(),
+            Summary = updatedSummary
         };
     }
 

@@ -60,6 +60,7 @@ public record CopyPreviousBudgetsResponse
     public int OverwrittenCount { get; init; }
     public int SkippedCount { get; init; }
     public IReadOnlyList<CategoryBudgetItemResponse> Items { get; init; } = Array.Empty<CategoryBudgetItemResponse>();
+    public MonthlyBudgetsResponse? Summary { get; init; }
 }
 
 public record UpsertAllocationRuleRequest
