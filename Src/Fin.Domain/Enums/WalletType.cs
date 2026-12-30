@@ -6,5 +6,6 @@ public enum WalletType
     Cash = 1,
     Savings = 2,
     Payment = 3,
-    MealVoucher = 4
+    MealVoucher = 4,
+    Investment = 5
 }

@@ -16,6 +16,10 @@ namespace Fin.Infra.Data.Configurations
                 .HasMaxLength(100)
                 .IsRequired();
 
+            builder.Property(c => c.IsSystem)
+                .HasDefaultValue(false)
+                .IsRequired();
+
             builder.HasOne(c => c.IconePadrao)
                 .WithMany(i => i.Categorias)
                 .HasForeignKey(c => c.IconId)

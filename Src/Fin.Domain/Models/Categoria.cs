@@ -6,10 +6,15 @@ namespace Fin.Domain.Models
 {
     public class Categoria : Entity
     {
+        public const string SystemTransferName = "Transferência";
+        public const string SystemInvoiceSettlementName = "Pagamento de fatura";
+        public const string SystemBalanceAdjustmentName = "Ajuste de saldo";
+
         public string Name { get; set; }
         public TransacaoType Type { get; set; }
         public string UserId { get; set; }
         public bool IsDefault { get; set; } = false;
+        public bool IsSystem { get; set; } = false;
 
         [JsonIgnore]
         public ICollection<Transacao> Transacoes { get; set; } = new List<Transacao>();
