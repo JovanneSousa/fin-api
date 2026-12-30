@@ -109,10 +109,20 @@ public class AllocationRuleService : BaseService, IAllocationRuleService
         var (essentialRealized, wantRealized, savingsCategoryRealized, unclassifiedTotal, unclassifiedCategories) =
             GroupExpensesByBucket(spentByCategory, categoryMap);
 
-        // Poupança realizada = apenas lançamentos explícitos em categorias do balde Savings
-        // A sobra líquida real (receita - despesa) é reportada separadamente como saldo livre (UnallocatedAmount)
-        var savingsRealized = CompetenceExpenseHelper.RoundMoney(savingsCategoryRealized);
-        var unallocatedAmount = Math.Max(0m, CompetenceExpenseHelper.RoundMoney(totalIncome - totalExpense));
+        // Poupança realizada = categorias marcadas como Savings
+        //   + transferências líquidas de contas comuns para contas Poupança/Investimentos
+        //   + aportes líquidos em Caixinhas de contas comuns (sem dupla contagem)
+        // Com piso em R$ 0,00 (resgates abatem aportes do mês, sem exibir poupança negativa).
+        var netSavingsTransfers = await ExecuteAsync(() =>
+            _reportQueryRepository.GetNetSavingsTransfersInPeriodAsync(userId, startUtc, endExclusiveUtc, ct));
+        var netReserveContributions = await ExecuteAsync(() =>
+            _reportQueryRepository.GetNetNonSavingsReserveMovementsInCompetenceAsync(userId, targetCompetence, ct));
+
+        var netAccountSavings = CompetenceExpenseHelper.RoundMoney(netSavingsTransfers + netReserveContributions);
+        var savingsRealized = Math.Max(0m, CompetenceExpenseHelper.RoundMoney(savingsCategoryRealized + netAccountSavings));
+        var unallocatedAmount = Math.Max(
+            0m,
+            CompetenceExpenseHelper.RoundMoney(totalIncome - totalExpense - Math.Max(0m, netAccountSavings)));
 
         var (incomeBase, incomeBaseSource) = ResolveIncomeBase(totalIncome, ruleDto.MonthlyIncomeTarget);
 

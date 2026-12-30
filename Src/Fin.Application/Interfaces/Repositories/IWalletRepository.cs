@@ -22,4 +22,5 @@ public interface IWalletRepository
     Task<bool> AddReserveAsync(WalletReserve reserve, CancellationToken ct = default);
     Task<bool> UpdateReserveAsync(WalletReserve reserve, CancellationToken ct = default);
     Task<bool> DeleteReserveAsync(WalletReserve reserve, CancellationToken ct = default);
+    Task<bool> AddReserveMovementAsync(WalletReserveMovement movement, CancellationToken ct = default);
 }

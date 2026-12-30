@@ -179,4 +179,12 @@ public class WalletRepository : BaseRepository, IWalletRepository
             await SaveChangesAsync();
             return true;
         });
+
+    public async Task<bool> AddReserveMovementAsync(WalletReserveMovement movement, CancellationToken ct = default)
+        => await ExecuteAsync(async () =>
+        {
+            await _context.WalletReserveMovements.AddAsync(movement, ct);
+            await SaveChangesAsync();
+            return true;
+        });
 }

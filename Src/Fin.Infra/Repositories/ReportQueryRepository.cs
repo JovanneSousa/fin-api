@@ -287,6 +287,77 @@ public class ReportQueryRepository : BaseRepository, IReportQueryRepository
                 .ToHashSet();
         });
 
+    public async Task<decimal> GetNetSavingsTransfersInPeriodAsync(
+        string userId,
+        DateTime startUtc,
+        DateTime endExclusiveUtc,
+        CancellationToken ct = default)
+        => await ExecuteAsync(async () =>
+        {
+            var transfers = await _context.Transactions
+                .AsNoTracking()
+                .Where(t => t.UserId == userId
+                            && t.Nature == TransactionNature.Transfer
+                            && t.Status != TransactionStatus.Cancelled
+                            && t.WalletId != null
+                            && t.DataMovimentacao >= startUtc
+                            && t.DataMovimentacao < endExclusiveUtc)
+                .Select(t => new
+                {
+                    t.Id,
+                    t.Type,
+                    t.Valor,
+                    t.RelatedTransactionId,
+                    WalletType = t.Wallet != null ? t.Wallet.Type : WalletType.Checking
+                })
+                .ToListAsync(ct);
+
+            if (transfers.Count == 0)
+                return 0m;
+
+            var byId = transfers.ToDictionary(t => t.Id);
+            decimal net = 0m;
+
+            foreach (var debit in transfers.Where(t => t.Type == TransacaoType.Despesa))
+            {
+                if (string.IsNullOrWhiteSpace(debit.RelatedTransactionId)
+                    || !byId.TryGetValue(debit.RelatedTransactionId, out var credit))
+                {
+                    continue;
+                }
+
+                var sourceIsSavings = debit.WalletType is WalletType.Savings or WalletType.Investment;
+                var destIsSavings = credit.WalletType is WalletType.Savings or WalletType.Investment;
+
+                if (!sourceIsSavings && destIsSavings)
+                    net += debit.Valor;
+                else if (sourceIsSavings && !destIsSavings)
+                    net -= debit.Valor;
+            }
+
+            return decimal.Round(net, 2, MidpointRounding.AwayFromZero);
+        });
+
+    public async Task<decimal> GetNetNonSavingsReserveMovementsInCompetenceAsync(
+        string userId,
+        string competence,
+        CancellationToken ct = default)
+        => await ExecuteAsync(async () =>
+        {
+            var rows = await _context.WalletReserveMovements
+                .AsNoTracking()
+                .Where(m => m.UserId == userId
+                            && m.Competence == competence
+                            && m.Wallet != null
+                            && m.Wallet.Type != WalletType.Savings
+                            && m.Wallet.Type != WalletType.Investment)
+                .Select(m => new { m.Type, m.Amount })
+                .ToListAsync(ct);
+
+            var net = rows.Sum(r => r.Type == ReserveMovementType.Allocate ? r.Amount : -r.Amount);
+            return decimal.Round(net, 2, MidpointRounding.AwayFromZero);
+        });
+
     private static bool IsCashInflow(TransacaoType type, TransactionNature nature)
         => nature == TransactionNature.Income
            || nature == TransactionNature.Refund

@@ -2,6 +2,7 @@ using Fin.Application.DTOs;
 using Fin.Application.Interfaces.Repositories;
 using Fin.Application.Interfaces.Services;
 using Fin.Application.Notificacoes;
+using Fin.Domain.Enums;
 using Fin.Domain.Models;
 using Microsoft.Extensions.Logging;
 
@@ -62,6 +63,13 @@ public class WalletReserveService : BaseService, IWalletReserveService
         if (!await ExecuteAsync(async () => await _walletRepository.AddReserveAsync(reserve, ct)))
             return RetornaErroProcessamento<WalletReserveResponse>("Falha ao criar a caixinha!");
 
+        if (initialAmount > 0m)
+        {
+            var initialMovement = WalletReserveMovement.Create(
+                userId, wallet.Id, reserve.Id, ReserveMovementType.Allocate, initialAmount, now);
+            await ExecuteAsync(async () => await _walletRepository.AddReserveMovementAsync(initialMovement, ct));
+        }
+
         var saved = await ExecuteAsync(async () => await _walletRepository.GetReserveByIdAsync(reserve.Id, wallet.Id, userId, asNoTracking: true, ct));
         return MapReserve(saved ?? reserve);
     }
@@ -110,6 +118,10 @@ public class WalletReserveService : BaseService, IWalletReserveService
         if (!await ExecuteAsync(async () => await _walletRepository.UpdateReserveAsync(reserve, ct)))
             return RetornaErroProcessamento<WalletReserveResponse>("Falha ao alocar valor na caixinha!");
 
+        var allocateMovement = WalletReserveMovement.Create(
+            userId, wallet.Id, reserve.Id, ReserveMovementType.Allocate, amount);
+        await ExecuteAsync(async () => await _walletRepository.AddReserveMovementAsync(allocateMovement, ct));
+
         return MapReserve(reserve);
     }
 
@@ -130,6 +142,10 @@ public class WalletReserveService : BaseService, IWalletReserveService
         reserve.Redeem(amount);
         if (!await ExecuteAsync(async () => await _walletRepository.UpdateReserveAsync(reserve, ct)))
             return RetornaErroProcessamento<WalletReserveResponse>("Falha ao resgatar valor da caixinha!");
+
+        var redeemMovement = WalletReserveMovement.Create(
+            userId, walletId, reserve.Id, ReserveMovementType.Redeem, amount);
+        await ExecuteAsync(async () => await _walletRepository.AddReserveMovementAsync(redeemMovement, ct));
 
         return MapReserve(reserve);
     }
