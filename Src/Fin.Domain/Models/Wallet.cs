@@ -69,6 +69,9 @@ public class Wallet : Entity
         UpdatedAt = DateTime.UtcNow;
     }
 
+    public bool IsSavingsAccount()
+        => Type == WalletType.Savings || Type == WalletType.Investment;
+
     public void Archive()
     {
         IsActive = false;

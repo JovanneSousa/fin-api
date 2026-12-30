@@ -465,4 +465,146 @@ public class Phase4PlanningBudgetsTests
         Assert.Null(invalidIncome);
         Assert.True(notificador.TemNotificacao());
     }
+
+    [Fact]
+    public async Task SystemCategories_ShouldBeHiddenFromUserList_AndUsedByWalletTransfers()
+    {
+        var (context, connection) = CreateSqliteContext();
+        await using var _ = connection;
+        await using var __ = context;
+
+        var (user, checkingWallet, _, foodCat, _, _, _, _) = await SeedBaseAsync(context);
+        var savingsWallet = new Wallet
+        {
+            UserId = user.Id,
+            Name = "Reserva Nubank",
+            NormalizedName = "reserva nubank",
+            Type = WalletType.Savings,
+            InitialBalance = 0m,
+            IsActive = true
+        };
+        var transferSystemCat = new Categoria
+        {
+            Id = "sys-cat-transfer",
+            Name = Categoria.SystemTransferName,
+            Type = TransacaoType.Despesa,
+            UserId = null,
+            IsDefault = false,
+            IsSystem = true,
+            IconId = foodCat.IconId,
+            CorId = foodCat.CorId
+        };
+        context.Wallets.Add(savingsWallet);
+        context.Categories.Add(transferSystemCat);
+        await context.SaveChangesAsync();
+
+        var notificador = new Notificador();
+        var catRepo = new CategoriaRepository(context);
+        var txRepo = new TransacaoRepository(context);
+        var walletRepo = new WalletRepository(context);
+        var uow = new UnitOfWork(context, notificador);
+        var fallbackResolver = new Fin.Application.Services.Shared.FallbackCategoryResolver(catRepo, notificador);
+        var walletService = new WalletService(walletRepo, txRepo, notificador, catRepo, uow, fallbackCategoryResolver: fallbackResolver);
+
+        // Categoria de sistema não aparece na listagem de categorias do usuário
+        var userCategories = (await catRepo.GetAllAsync(user.Id)).ToList();
+        Assert.DoesNotContain(userCategories, c => c.Id == transferSystemCat.Id);
+
+        // Transferência entre carteiras deve usar a categoria de sistema "Transferência" (e não "Alimentação")
+        var transfer = await walletService.TransferAsync(new TransferBetweenWalletsRequest
+        {
+            SourceWalletId = checkingWallet.Id,
+            DestinationWalletId = savingsWallet.Id,
+            Amount = 400m,
+            Date = new DateTime(2026, 9, 10, 12, 0, 0, DateTimeKind.Utc)
+        }, user.Id);
+
+        Assert.NotNull(transfer);
+        Assert.False(notificador.TemNotificacao());
+
+        var debitTx = await context.Transactions.FirstAsync(t => t.Id == transfer!.DebitTransactionId);
+        var creditTx = await context.Transactions.FirstAsync(t => t.Id == transfer!.CreditTransactionId);
+        Assert.Equal(transferSystemCat.Id, debitTx.CategoriaId);
+        Assert.Equal(transferSystemCat.Id, creditTx.CategoriaId);
+    }
+
+    [Fact]
+    public async Task IntegratedSavings_ShouldCountSavingsTransfersAndCheckingReservesWithoutDoubleCounting_AndFloorAtZero()
+    {
+        var (context, connection) = CreateSqliteContext();
+        await using var _ = connection;
+        await using var __ = context;
+
+        var (user, checkingWallet, incomeCat, foodCat, _, savingsCat, _, _) = await SeedBaseAsync(context);
+        checkingWallet.InitialBalance = 5000m;
+
+        var investmentWallet = new Wallet
+        {
+            UserId = user.Id,
+            Name = "Corretora XP",
+            NormalizedName = "corretora xp",
+            Type = WalletType.Investment,
+            InitialBalance = 0m,
+            IsActive = true
+        };
+        context.Wallets.Add(investmentWallet);
+
+        var dtSep = new DateTime(2026, 9, 5, 12, 0, 0, DateTimeKind.Utc);
+        context.Transactions.AddRange(
+            new Transacao { UserId = user.Id, CategoriaId = incomeCat.Id, WalletId = checkingWallet.Id, Type = TransacaoType.Renda, Nature = TransactionNature.Income, Status = TransactionStatus.Settled, Titulo = "Salário", Valor = 4000m, DataMovimentacao = dtSep, Competence = "2026-09" },
+            new Transacao { UserId = user.Id, CategoriaId = foodCat.Id, WalletId = checkingWallet.Id, Type = TransacaoType.Despesa, Nature = TransactionNature.Expense, Status = TransactionStatus.Settled, Titulo = "Mercado", Valor = 1000m, DataMovimentacao = dtSep, Competence = "2026-09" },
+            new Transacao { UserId = user.Id, CategoriaId = savingsCat.Id, WalletId = checkingWallet.Id, Type = TransacaoType.Despesa, Nature = TransactionNature.Expense, Status = TransactionStatus.Settled, Titulo = "Tesouro", Valor = 200m, DataMovimentacao = dtSep, Competence = "2026-09" }
+        );
+        await context.SaveChangesAsync();
+
+        var notificador = new Notificador();
+        var catRepo = new CategoriaRepository(context);
+        var txRepo = new TransacaoRepository(context);
+        var walletRepo = new WalletRepository(context);
+        var uow = new UnitOfWork(context, notificador);
+        var walletService = new WalletService(walletRepo, txRepo, notificador, catRepo, uow);
+
+        // 1) Transferência de 500 da Conta Corrente -> Investimentos (+500)
+        var t1 = await walletService.TransferAsync(new TransferBetweenWalletsRequest
+        {
+            SourceWalletId = checkingWallet.Id,
+            DestinationWalletId = investmentWallet.Id,
+            Amount = 500m,
+            Date = dtSep
+        }, user.Id);
+        Assert.NotNull(t1);
+
+        // 2) Caixinha na Conta Corrente: aporte 300 e resgate 100 (+200 líquido)
+        var checkingReserve = new WalletReserve { UserId = user.Id, WalletId = checkingWallet.Id, Name = "Porquinho CC", NormalizedName = "porquinho cc", CurrentAmount = 200m };
+        var invReserve = new WalletReserve { UserId = user.Id, WalletId = investmentWallet.Id, Name = "Caixinha XP", NormalizedName = "caixinha xp", CurrentAmount = 500m };
+        context.WalletReserves.AddRange(checkingReserve, invReserve);
+        context.WalletReserveMovements.AddRange(
+            WalletReserveMovement.Create(user.Id, checkingWallet.Id, checkingReserve.Id, ReserveMovementType.Allocate, 300m, dtSep),
+            WalletReserveMovement.Create(user.Id, checkingWallet.Id, checkingReserve.Id, ReserveMovementType.Redeem, 100m, dtSep),
+            // 3) Caixinha DENTRO da carteira Investimentos: NÃO deve causar dupla contagem!
+            WalletReserveMovement.Create(user.Id, investmentWallet.Id, invReserve.Id, ReserveMovementType.Allocate, 500m, dtSep)
+        );
+        await context.SaveChangesAsync();
+
+        var allocationService = CreateAllocationRuleService(context, notificador);
+        var summary = await allocationService.GetAllocationSummaryAsync(user.Id, "2026-09");
+        Assert.NotNull(summary);
+
+        // Poupança = 200 (categoria) + 500 (transf CC->Invest) + 200 (caixinha CC líquida) = 900 (alvo 20% de 4000 = 800 -> OnTarget)
+        var savingsBucket = summary!.Buckets.Single(b => b.Bucket == AllocationBucket.Savings);
+        Assert.Equal(900m, savingsBucket.RealizedAmount);
+        Assert.Equal("OnTarget", savingsBucket.Status);
+
+        // Livre = 4000 (renda) - 1200 (despesas totais) - 700 (poupança via contas/caixinhas) = 2100
+        Assert.Equal(2100m, summary.UnallocatedAmount);
+
+        // 4) Resgate grande (1500 da Caixinha CC) deve aplicar piso em 0m (nunca negativo)
+        context.WalletReserveMovements.Add(
+            WalletReserveMovement.Create(user.Id, checkingWallet.Id, checkingReserve.Id, ReserveMovementType.Redeem, 1500m, dtSep));
+        await context.SaveChangesAsync();
+
+        var summaryAfterBigRedeem = await allocationService.GetAllocationSummaryAsync(user.Id, "2026-09");
+        Assert.Equal(0m, summaryAfterBigRedeem!.Buckets.Single(b => b.Bucket == AllocationBucket.Savings).RealizedAmount);
+        Assert.Equal("BelowTarget", summaryAfterBigRedeem.Buckets.Single(b => b.Bucket == AllocationBucket.Savings).Status);
+    }
 }

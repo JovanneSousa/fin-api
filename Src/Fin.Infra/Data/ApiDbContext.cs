@@ -19,6 +19,7 @@ namespace Fin.Infra.Data
         public DbSet<Usuario> Usuarios { get; set; }
         public DbSet<Wallet> Wallets { get; set; }
         public DbSet<WalletReserve> WalletReserves { get; set; }
+        public DbSet<WalletReserveMovement> WalletReserveMovements { get; set; }
         public DbSet<InstallmentPlan> InstallmentPlans { get; set; }
         public DbSet<RecurrenceRule> RecurrenceRules { get; set; }
         public DbSet<RecurrenceAmountHistory> RecurrenceAmountHistories { get; set; }

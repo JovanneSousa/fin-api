@@ -87,4 +87,15 @@ public interface IReportQueryRepository
         string userId,
         IReadOnlyCollection<string> competences,
         CancellationToken ct = default);
+
+    Task<decimal> GetNetSavingsTransfersInPeriodAsync(
+        string userId,
+        DateTime startUtc,
+        DateTime endExclusiveUtc,
+        CancellationToken ct = default);
+
+    Task<decimal> GetNetNonSavingsReserveMovementsInCompetenceAsync(
+        string userId,
+        string competence,
+        CancellationToken ct = default);
 }

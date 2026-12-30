@@ -79,6 +79,11 @@ namespace Fin.Infra.Migrations
                     b.Property<bool>("IsDefault")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsSystem")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -933,6 +938,51 @@ namespace Fin.Infra.Migrations
                     b.ToTable("WalletReserves", (string)null);
                 });
 
+            modelBuilder.Entity("Fin.Domain.Models.WalletReserveMovement", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Competence")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("WalletId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("WalletReserveId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WalletId");
+
+                    b.HasIndex("UserId", "Competence")
+                        .HasDatabaseName("IX_WalletReserveMovements_UserId_Competence");
+
+                    b.HasIndex("WalletReserveId", "OccurredAt")
+                        .HasDatabaseName("IX_WalletReserveMovements_WalletReserveId_OccurredAt");
+
+                    b.ToTable("WalletReserveMovements", (string)null);
+                });
+
             modelBuilder.Entity("Fin.Domain.Models.AllocationRule", b =>
                 {
                     b.HasOne("Fin.Domain.Models.Usuario", null)
@@ -1324,6 +1374,31 @@ namespace Fin.Infra.Migrations
                     b.Navigation("Icon");
 
                     b.Navigation("Wallet");
+                });
+
+            modelBuilder.Entity("Fin.Domain.Models.WalletReserveMovement", b =>
+                {
+                    b.HasOne("Fin.Domain.Models.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Fin.Domain.Models.Wallet", "Wallet")
+                        .WithMany()
+                        .HasForeignKey("WalletId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Fin.Domain.Models.WalletReserve", "WalletReserve")
+                        .WithMany()
+                        .HasForeignKey("WalletReserveId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Wallet");
+
+                    b.Navigation("WalletReserve");
                 });
 
             modelBuilder.Entity("Fin.Domain.Models.Categoria", b =>
