@@ -245,21 +245,17 @@ public class BudgetService : BaseService, IBudgetService
             CopiedCount = copiedCount,
             OverwrittenCount = overwrittenCount,
             SkippedCount = skippedCount,
-            Items = updatedSummary?.Items ?? Array.Empty<CategoryBudgetItemResponse>()
+            Items = updatedSummary?.Items ?? Array.Empty<CategoryBudgetItemResponse>(),
+            Summary = updatedSummary
         };
     }
 
     private bool ValidateBudgetAmounts(decimal plannedAmount, decimal threshold)
     {
-        if (plannedAmount <= 0m)
+        var validationError = CategoryBudget.ValidateBudgetAmounts(plannedAmount, threshold);
+        if (validationError is not null)
         {
-            RetornaErroProcessamento<CategoryBudgetItemResponse>("O valor planejado do orçamento deve ser maior que zero.");
-            return false;
-        }
-
-        if (threshold <= 0m || threshold > 100m)
-        {
-            RetornaErroProcessamento<CategoryBudgetItemResponse>("O limiar de alerta deve estar entre 1% e 100%.");
+            RetornaErroProcessamento<CategoryBudgetItemResponse>(validationError);
             return false;
         }
 

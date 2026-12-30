@@ -29,17 +29,27 @@ public class AllocationRule : Entity
         };
     }
 
-    public bool IsValidAllocation()
+    public static string? ValidateAllocation(
+        decimal essentialPercent,
+        decimal wantPercent,
+        decimal savingsPercent,
+        decimal? monthlyIncomeTarget)
     {
-        if (EssentialPercent < 0m || WantPercent < 0m || SavingsPercent < 0m)
-            return false;
+        if (essentialPercent < 0m || wantPercent < 0m || savingsPercent < 0m)
+            return "Os percentuais da regra de alocação não podem ser negativos.";
 
-        if (MonthlyIncomeTarget.HasValue && MonthlyIncomeTarget.Value < 0m)
-            return false;
+        if (monthlyIncomeTarget.HasValue && monthlyIncomeTarget.Value < 0m)
+            return "A renda mensal estimada não pode ser negativa.";
 
-        var total = decimal.Round(EssentialPercent + WantPercent + SavingsPercent, 2, MidpointRounding.AwayFromZero);
-        return total == 100m;
+        var total = decimal.Round(essentialPercent + wantPercent + savingsPercent, 2, MidpointRounding.AwayFromZero);
+        if (total != 100m)
+            return $"A soma dos percentuais deve ser exatamente 100% (atual: {total:F2}%).";
+
+        return null;
     }
+
+    public bool IsValidAllocation()
+        => ValidateAllocation(EssentialPercent, WantPercent, SavingsPercent, MonthlyIncomeTarget) is null;
 
     public void UpdateRule(decimal essentialPercent, decimal wantPercent, decimal savingsPercent, decimal? monthlyIncomeTarget)
     {

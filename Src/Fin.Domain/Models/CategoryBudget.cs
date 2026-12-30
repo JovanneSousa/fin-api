@@ -55,13 +55,25 @@ public class CategoryBudget : Entity
         return BudgetStatus.Normal;
     }
 
-    public void UpdateBudget(decimal plannedAmount, decimal warningThresholdPercent)
+    public static string? ValidateBudgetAmounts(decimal plannedAmount, decimal warningThresholdPercent)
     {
         if (plannedAmount <= 0m)
-            throw new ArgumentOutOfRangeException(nameof(plannedAmount), "O valor planejado do orçamento deve ser maior que zero.");
+            return "O valor planejado do orçamento deve ser maior que zero.";
 
         if (warningThresholdPercent <= 0m || warningThresholdPercent > 100m)
-            throw new ArgumentOutOfRangeException(nameof(warningThresholdPercent), "O limiar de alerta deve estar entre 1% e 100%.");
+            return "O limiar de alerta deve estar entre 1% e 100%.";
+
+        return null;
+    }
+
+    public void UpdateBudget(decimal plannedAmount, decimal warningThresholdPercent)
+    {
+        var validationError = ValidateBudgetAmounts(plannedAmount, warningThresholdPercent);
+        if (validationError is not null)
+        {
+            var paramName = plannedAmount <= 0m ? nameof(plannedAmount) : nameof(warningThresholdPercent);
+            throw new ArgumentOutOfRangeException(paramName, validationError);
+        }
 
         PlannedAmount = decimal.Round(plannedAmount, 2, MidpointRounding.AwayFromZero);
         WarningThresholdPercent = decimal.Round(warningThresholdPercent, 2, MidpointRounding.AwayFromZero);
