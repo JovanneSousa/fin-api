@@ -1,57 +1,63 @@
 # CONTEXT.md — Fin-API (.NET 10)
 
-> **Propósito:** Fonte única de verdade (AI-First) para agentes de IA e desenvolvedores entenderem rapidamente a arquitetura, padrões SOLID, fluxos reais das Fases 0 e 1, armadilhas conhecidas e regras de contribuição da **Fin-API**.
+> **Propósito:** Hub e índice roteador **AI-First** da **Fin-API**. Leia este arquivo primeiro e, em seguida, abra **apenas o `CONTEXT.md` do(s) módulo(s) relevantes** para sua tarefa, evitando a leitura integral do repositório.
 
 ---
 
 ## 1. Visão Geral do Projeto
 
-API RESTful de gestão de finanças pessoais em **.NET 10** (`net10.0`), responsável por gerenciar usuários (JIT Provisioning via OIDC), carteiras base (`Wallet`), categorias, transações (`Ledger` com `Nature`, `Status`, `Origin`, `Competence` e `IdempotencyKey`), parcelamentos (`InstallmentPlan`), recorrências/assinaturas (`RecurrenceRule` + `RecurrenceGenerationHostedService`), cartões de crédito (`CreditCard`) e motor de faturas (`Invoice` + `BillingCycle`).
+API RESTful de gestão de finanças pessoais em **.NET 10** (`net10.0`) + **PostgreSQL (EF Core 10)**, cobrindo **Fases 0, 1, 2A, 3 e 4**: usuários (JIT Provisioning via OIDC), múltiplas carteiras e caixinhas/reservas (`Wallet`, `WalletReserve`), categorias com overrides por usuário, ledger de transações (`Transacao` com `Nature`, `Status`, `Origin`, `Competence` e `IdempotencyKey`), parcelamentos (`InstallmentPlan`), recorrências/assinaturas (`RecurrenceRule` + `RecurrenceGenerationHostedService`), cartões de crédito e motor de faturas (`CreditCard`, `Invoice`, `BillingCycle`), snapshots patrimoniais e relatórios analíticos (`MonthlySnapshot`, `Reports`, `MonthlySnapshotHostedService`), e planejamento ativo (`CategoryBudget`, `AllocationRule` 50/30/20).
 
 ### Integrações no Ecossistema
-- **`Identix / Auth.Api` (OIDC + JWT):** Validação via **JWKS Discovery** e provisionamento Just-in-Time no `UserJitProvisioningMiddleware` -> `UsuarioService.GarantirUsuarioAsync` (cria usuário + `"Carteira Principal"` automaticamente).
-- **`FinControl` (`fin` — React 19 SPA):** Frontend web que consome todas as rotas das Fases 0 e 1.
-- **`SmartApi` (Java + Spring AI):** Assistente financeiro via voz/texto que consome `/api/categories`, `/api/transacoes/novo` e endpoints *AI-Ready* (`/resolve`, `Idempotency-Key`).
+- **`Identix / Auth.Api` (OIDC + JWT):** Validação via **JWKS Discovery** (`at+jwt`, `RS256`) e provisionamento JIT em `UserJitProvisioningMiddleware` -> `UsuarioService.GarantirUsuarioAsync`.
+- **`FinControl` (`fin` — React 19 SPA):** Frontend web que consome todas as rotas das Fases 0 a 4.
+- **`SmartApi` (Java + Spring AI):** Assistente financeiro via voz/texto que consome endpoints *AI-Ready* (`/api/wallets/resolve`, `/api/cards/resolve`, `/api/transacoes/novo` com `Idempotency-Key`).
 
 ---
 
-## 2. Estrutura da Solution (`Fin.Infra` / `Fin.Application` / `Fin.Domain` / `Fin.API`)
+## 2. Roteador de Leitura para Modelos de IA
 
-| Projeto | Responsabilidade | Destaques |
+Use a tabela abaixo para carregar apenas o contexto mínimo necessário:
+
+| Se a tarefa envolve... | Leia primeiro | Complemento (se precisar) |
 | :--- | :--- | :--- |
-| `Src/Fin.API` | `Program.cs`, Controllers (`MainController`, `TransacoesController`, `CategoriesController`, `UsuarioController`, `WalletsController`, `InstallmentsController`, `RecurrencesController`, `CreditCardsController`, `InvoicesController`, `ReportsController`, `BudgetsController`), `UserJitProvisioningMiddleware`, `LogContextMiddleware`, `GlobalExceptionHandler`, `RecurrenceGenerationHostedService` e `MonthlySnapshotHostedService` | `net10.0`. Claims-Based Auth (`FIN:CTG_*`, `FIN:TRN_*`). |
-| `Src/Fin.Application` | Serviços de aplicação (`TransactionService`, `CategoriaService`, `UsuarioService`, `WalletService`, `WalletReserveService`, `InstallmentService`, `RecurrenceService`, `CreditCardService`, `InvoiceService`, `MonthlySnapshotService`, `PatrimonyReportService`, `AnalyticsReportService`, `BudgetService`, `AllocationRuleService`), serviços transversais SOLID em `Services/Shared/` (`CategoryValidator`, `FallbackCategoryResolver`, `WalletResolver`, `InvoiceAllocationService`, `CompetenceExpenseHelper`), AutoMapper Profiles, DTOs e `IUnitOfWork` | `BaseService` + `INotificador` (Notification Pattern). Sem dependência de `Fin.Infra`. |
-| `Src/Fin.Domain` | Entidades (`Transacao`, `Categoria`, `Usuario`, `Wallet`, `WalletReserve`, `InstallmentPlan`, `RecurrenceRule`, `RecurrenceAmountHistory`, `CreditCard`, `Invoice`, `InvoicePayment`, `MonthlySnapshot`, `CategoryBudget`, `AllocationRule`, `UserCategoryAllocation`), Value Object `BillingCycle`, Services (`BusinessDayCalculator`, `TextNormalizer`), Enums (`AccountingRegime`, `AllocationBucket`, `BudgetStatus`, etc.) e FluentValidation | Regras puras de domínio (rateio exato de centavos, ciclo de faturamento, `SyncLifecycleStatus`, reservas lógicas em caixinhas, snapshots patrimoniais e orçamentos/50-30-20). |
-| `Src/Fin.Infra` | `ApiDbContext` (EF Core 10 + Npgsql), `IEntityTypeConfiguration<T>`, `UnitOfWork`, Repositórios (`AsNoTracking`/`AsSplitQuery`, incluindo `MonthlySnapshotRepository`, `ReportQueryRepository`, `CategoryBudgetRepository` e `AllocationRuleRepository`), `Notificador` e Migrations (Fases 0, 1, 2A, 3 e 4) | Índices únicos (`UX_Wallets_UserId_Default`, `UX_Transactions_UserId_IdempotencyKey`, `UX_Transactions_RecurrenceRuleId_Competence`, `UX_MonthlySnapshots_UserId_Competence`, `UX_CategoryBudgets_UserId_CategoryId_Competence`, `UX_AllocationRules_UserId`). |
-| `Tests/Application.UnitTests` | Suíte `xUnit` + `Moq` + `EF Core SQLite` cobrindo serviços, `UnitOfWork`, mapeamento EF Core e invariantes das Fases 0, 1, 2A, 3 e 4 | **163 testes automatizados** passando. |
+| Regras puras de negócio, entidades, enums, Value Objects, validações | [Src/Fin.Domain/CONTEXT.md](Src/Fin.Domain/CONTEXT.md) | [docs/flows.md](docs/flows.md) |
+| Casos de uso, Services, Shared SOLID, DTOs, `IUnitOfWork`, `INotificador` | [Src/Fin.Application/CONTEXT.md](Src/Fin.Application/CONTEXT.md) | [Src/Fin.Domain/CONTEXT.md](Src/Fin.Domain/CONTEXT.md) |
+| EF Core, `ApiDbContext`, Configurations, índices, Migrations, Repositórios | [Src/Fin.Infra/CONTEXT.md](Src/Fin.Infra/CONTEXT.md) | [Src/Fin.Application/CONTEXT.md](Src/Fin.Application/CONTEXT.md) |
+| Controllers, rotas HTTP, Auth/Claims, CORS, Middlewares, Serilog, HostedServices | [Src/Fin.API/CONTEXT.md](Src/Fin.API/CONTEXT.md) | [Src/Fin.Application/CONTEXT.md](Src/Fin.Application/CONTEXT.md) |
+| Testes unitários, SQLite `:memory:`, mapeamento EF Core, regressão de segurança | [Tests/Application.UnitTests/CONTEXT.md](Tests/Application.UnitTests/CONTEXT.md) | Módulo alvo da mudança |
+| Fluxos end-to-end (diagramas Mermaid e invariantes de negócio) | [docs/flows.md](docs/flows.md) | `CONTEXT.md` do módulo |
+| Refatoração arquitetural / débitos técnicos mapeados (P0–P3) | [docs/issues/refactor-module-boundaries.md](docs/issues/refactor-module-boundaries.md) | `CONTEXT.md` do módulo |
+
+### Direção de Dependências entre Módulos
+
+```mermaid
+flowchart LR
+    API["Fin.API<br/>(Host, Controllers, DI)"] --> App["Fin.Application<br/>(Use Cases, Ports, DTOs)"]
+    API -.->|Composition Root| Infra["Fin.Infra<br/>(EF Core, Repos, UoW)"]
+    Infra --> App
+    App --> Domain["Fin.Domain<br/>(Entidades, VOs, Enums)"]
+    Infra --> Domain
+```
 
 ---
 
-## 3. Padrões Arquiteturais e SOLID Obrigatórios
+## 3. Invariantes Globais Obrigatórios
 
 1. **Envelope HTTP (`MainController.CustomResponse`):** `200 OK` -> `{ "success": true, "data": ... }` | `400 Bad Request` -> `{ "success": false, "errors": [...] }`.
 2. **Notification Pattern (`INotificador` + `BaseService`):** nunca lançar exceção para erro de negócio; usar `RetornaErroProcessamento<T>(...)`.
-3. **Serviços Compartilhados SOLID (`Src/Fin.Application/Services/Shared/`):**
-   - `ICategoryValidator`: ponto único de validação de categoria (existência, posse, `Type` e `IsCategoryHiddenAsync`).
-   - `IWalletResolver`: ponto único de resolução de carteira ativa ou provisionamento da carteira padrão.
-   - `IInvoiceAllocationService`: ponto único de validação de cartão ativo, alocação sequencial de parcelas em `Invoice` (`BillingCycle`), guarda de faturas abertas, recálculo de totais e resolução de fatura de estorno.
-4. **Atomicidade (`IUnitOfWork.ExecuteInTransactionAsync`):** obrigatório em toda operação multi-etapa (parcelamentos, recorrências, pagamento/carry-over/estorno/antecipação de fatura, mutações de transações vinculadas a faturas).
+3. **Serviços Compartilhados SOLID (`Src/Fin.Application/Services/Shared/`):** reutilizar `ICategoryValidator`, `IWalletResolver`, `IFallbackCategoryResolver`, `IInvoiceAllocationService` e `CompetenceExpenseHelper` — não duplicar validações.
+4. **Atomicidade (`IUnitOfWork.ExecuteInTransactionAsync`):** obrigatório em toda operação multi-etapa (parcelamentos, recorrências, pagamento/carry-over/estorno/antecipação de fatura, transferências, mutações vinculadas a faturas, cópia de orçamentos).
 5. **Regra Anti-Dupla-Contagem (Competência vs. Caixa):**
-   - **Saldo em caixa (`GetBalanceSummaryAsync` / `GetSaldoTotal`):** considera `InitialBalance` das carteiras + transações com `InvoiceId == null`, `Status != Cancelled` e `DataMovimentacao < inicioProximoMes`. No consolidado (`walletId == null`), `Transfer` é ignorado (neutro); por carteira (`walletId != null`), `Transfer` soma na destino e subtrai na origem. Compras no cartão (`InvoiceId != null`) **não** reduzem caixa; pagamentos de fatura (`Nature == InvoiceSettlement`, `InvoiceId == null`) **reduzem** caixa.
-   - **Comparativo mensal (`GetValuesByMonth`):** contabiliza despesas pela competência/compra (incluindo compras no cartão) e **exclui** `InvoiceSettlement`, `Transfer`, `BalanceAdjustment` e `Cancelled`, abatendo `Refund`.
-6. **Autorização (`[ClaimsAuthorize]`):** Fases 0 e 1 reutilizam as claims `FIN:TRN_LER`, `FIN:TRN_CRIAR`, `FIN:TRN_EDITAR`, `FIN:TRN_EXCLUIR` (e `FIN:CTG_*` para categorias).
+   - **Caixa (`GetBalanceSummaryAsync` / `GetSaldoTotal`):** `InitialBalance` das carteiras + transações com `InvoiceId == null`, `Status != Cancelled` e `DataMovimentacao < inicioProximoMes`. No consolidado (`walletId == null`), `Transfer` é neutro; por carteira, soma na destino e subtrai na origem. Compras no cartão (`InvoiceId != null`) **não** reduzem caixa; pagamentos de fatura (`Nature == InvoiceSettlement`, `InvoiceId == null`) **reduzem** caixa.
+   - **Competência (`GetValuesByMonth` / Orçamentos / 50-30-20):** contabiliza despesas pela competência/compra (incluindo cartão) e **exclui** `InvoiceSettlement`, `Transfer`, `BalanceAdjustment` e `Cancelled`, abatendo `Refund`.
+6. **Autorização (`[ClaimsAuthorize]`):** claims `FIN:CTG_*` (categorias) e `FIN:TRN_*` (demais módulos financeiros); `GET /api/usuarios` exige apenas `[Authorize]`.
 
 ---
 
-## 4. Fluxos Críticos (Resumo)
+## 4. Governança de Manutenção da Documentação
 
-> Diagramas Mermaid e detalhes completos em **[docs/flows.md](docs/flows.md)**.
-
-- **JIT Provisioning:** `UserJitProvisioningMiddleware` -> `UsuarioService.GarantirUsuarioAsync` -> `EnsureDefaultWalletAsync` (idempotente sob concorrência).
-- **Compras no Cartão:** via `POST /api/transacoes/novo` (à vista ou parcelado com sincronização automática de `InstallmentPlan`), `POST /api/installments` (`CreditCardId`) ou `POST /api/recurrences` (`CreditCardId`).
-- **Faturas (`/api/invoices`):** ciclo via `BillingCycle`, projeção de status `Open -> Closed -> Overdue`, pagamento total/parcial (`InvoiceSettlement`), `carry-over`, `refund` e `anticipate` (validando mesmo cartão, faturas futuras abertas e categoria de desconto).
-- **Recorrências:** `RecurrenceGenerationHostedService` gera lançamentos idempotentes por `(RecurrenceRuleId, Competence)` a cada 6h e ignora cartões arquivados para evitar transações órfãs.
-- **Planejamento Ativo (`/api/budgets`):** orçamentos mensais por categoria de despesa (`Accrual`, limiar `Warning` configurável e cópia do mês anterior com `overwrite`) e regra 50/30/20 customizável (`AllocationRule` + `UserCategoryAllocation` para overrides em categorias padrão).
+> **Regra Obrigatória em PRs:** Toda alteração que adicione, remova ou modifique entidades, serviços, repositórios, índices, rotas HTTP, middlewares, HostedServices ou suítes de teste **deve atualizar o `CONTEXT.md` do(s) módulo(s) impactado(s)** no mesmo PR (ver checklist em `.github/pull_request_template.md`). Atualize este `CONTEXT.md` raiz apenas se mudar a estrutura de módulos, integrações ou invariantes globais.
 
 ---
 
@@ -59,9 +65,9 @@ API RESTful de gestão de finanças pessoais em **.NET 10** (`net10.0`), respons
 
 ```powershell
 dotnet tool restore
-dotnet build
-dotnet test --verbosity minimal
+dotnet build fin-api.sln
+dotnet test fin-api.sln --verbosity minimal
 dotnet tool run dotnet-ef database update --project Src/Fin.Infra --startup-project Src/Fin.API
 ```
 
-Consulte **[docs/git-workflow.md](docs/git-workflow.md)** para o fluxo de branches (`branch -> preview -> main`).
+Consulte **[docs/flows.md](docs/flows.md)** (fluxos ponta a ponta), **[docs/git-workflow.md](docs/git-workflow.md)** (branches `branch -> preview -> main`) e **[docs/security-gate-guide.md](docs/security-gate-guide.md)** (pipeline de segurança).

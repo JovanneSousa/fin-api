@@ -28,5 +28,5 @@
 
 ## ✅ Checklist
 - [ ] Branch base correta e sincronizada
-- [ ] `CONTEXT.md` e `docs/flows.md` atualizados caso algum fluxo, endpoint ou contrato tenha mudado
+- [ ] `CONTEXT.md` raiz, `CONTEXT.md` do(s) módulo(s) impactado(s) (`Src/Fin.*/CONTEXT.md`, `Tests/Application.UnitTests/CONTEXT.md`) e `docs/flows.md` atualizados caso algum fluxo, entidade, endpoint ou contrato tenha mudado
 - [ ] Sem segredos ou credenciais hardcoded nos arquivos alterados
