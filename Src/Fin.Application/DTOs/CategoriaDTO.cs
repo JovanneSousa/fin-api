@@ -29,25 +29,92 @@ namespace Fin.Application.DTOs
         /// </summary>
         public string UserId { get; set; }
 
+        private IconDTO _icon;
+        private string _corId;
+        private CorDTO _cor;
+
         /// <summary>
         /// ID do ícone associado à categoria.
         /// </summary>
         public string IconId { get; set; }
 
         /// <summary>
-        /// Objeto de detalhes do ícone.
+        /// Objeto de detalhes do ícone (canônico EN).
         /// </summary>
-        public IconDTO Icone { get; set; }
+        public IconDTO Icon
+        {
+            get => _icon;
+            set
+            {
+                if (value is not null)
+                    _icon = value;
+            }
+        }
 
         /// <summary>
-        /// ID da cor associada à categoria.
+        /// Objeto de detalhes do ícone (alias legado PT — será removido na fase Contract).
         /// </summary>
-        public string CorId { get; set; }
+        public IconDTO Icone
+        {
+            get => _icon;
+            set
+            {
+                if (value is not null)
+                    _icon = value;
+            }
+        }
 
         /// <summary>
-        /// Objeto de detalhes da cor.
+        /// ID da cor associada à categoria (canônico EN).
         /// </summary>
-        public CorDTO Cor { get; set; }
+        public string ColorId
+        {
+            get => _corId;
+            set
+            {
+                if (!string.IsNullOrWhiteSpace(value))
+                    _corId = value;
+            }
+        }
+
+        /// <summary>
+        /// ID da cor associada à categoria (alias legado PT — será removido na fase Contract).
+        /// </summary>
+        public string CorId
+        {
+            get => _corId;
+            set
+            {
+                if (!string.IsNullOrWhiteSpace(value))
+                    _corId = value;
+            }
+        }
+
+        /// <summary>
+        /// Objeto de detalhes da cor (canônico EN).
+        /// </summary>
+        public CorDTO Color
+        {
+            get => _cor;
+            set
+            {
+                if (value is not null)
+                    _cor = value;
+            }
+        }
+
+        /// <summary>
+        /// Objeto de detalhes da cor (alias legado PT — será removido na fase Contract).
+        /// </summary>
+        public CorDTO Cor
+        {
+            get => _cor;
+            set
+            {
+                if (value is not null)
+                    _cor = value;
+            }
+        }
 
         /// <summary>
         /// Categoria é padrão

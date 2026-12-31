@@ -157,6 +157,26 @@ public class SecurityRegressionTests
             ? string.Join(",", traceValues)
             : string.Empty;
         Assert.DoesNotContain("TRACE", traceAllowed, StringComparison.OrdinalIgnoreCase);
+
+        using var idempotencyPreflight = new HttpRequestMessage(HttpMethod.Options, "/api/transacoes");
+        idempotencyPreflight.Headers.Add("Origin", "https://fin.example.com");
+        idempotencyPreflight.Headers.Add("Access-Control-Request-Method", "POST");
+        idempotencyPreflight.Headers.Add("Access-Control-Request-Headers", "Idempotency-Key");
+        var idempotencyRes = await client.SendAsync(idempotencyPreflight);
+
+        var allowedHeaders = idempotencyRes.Headers.TryGetValues("Access-Control-Allow-Headers", out var headerValues)
+            ? string.Join(",", headerValues)
+            : string.Empty;
+        Assert.Contains("Idempotency-Key", allowedHeaders, StringComparison.OrdinalIgnoreCase);
+
+        using var getReq = new HttpRequestMessage(HttpMethod.Get, "/api/transacoes");
+        getReq.Headers.Add("Origin", "https://fin.example.com");
+        var getRes = await client.SendAsync(getReq);
+        var exposedHeaders = getRes.Headers.TryGetValues("Access-Control-Expose-Headers", out var exposedValues)
+            ? string.Join(",", exposedValues)
+            : string.Empty;
+        Assert.Contains("Deprecation", exposedHeaders, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Link", exposedHeaders, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

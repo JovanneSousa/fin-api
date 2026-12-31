@@ -1,4 +1,5 @@
-﻿using Fin.API.Middlewares;
+﻿using Fin.API.Extensions;
+using Fin.API.Middlewares;
 
 namespace Fin.Api.Configuration
 {
@@ -22,9 +23,12 @@ namespace Fin.Api.Configuration
                     policy
                         .WithOrigins(allowedOrigin)
                         .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-                        .WithHeaders("Authorization", "Content-Type", "Accept", CorrelationIdMiddleware.CorrelationHeader)
+                        .WithHeaders("Authorization", "Content-Type", "Accept", "Idempotency-Key", CorrelationIdMiddleware.CorrelationHeader)
                         .AllowCredentials()
-                        .WithExposedHeaders(CorrelationIdMiddleware.CorrelationHeader);
+                        .WithExposedHeaders(
+                            CorrelationIdMiddleware.CorrelationHeader,
+                            DeprecatedEndpointAttribute.DeprecationHeader,
+                            DeprecatedEndpointAttribute.LinkHeader);
                 });
             });
 

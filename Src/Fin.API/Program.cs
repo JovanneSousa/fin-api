@@ -84,6 +84,9 @@ app.UseRateLimiter();
 app.UseAuthorization();
 app.UseMiddleware<UserJitProvisioningMiddleware>();
 
+app.MapGet("/health", () => Results.Ok(new { status = "healthy" }))
+    .AllowAnonymous();
+
 app.MapControllers();
 
 try
