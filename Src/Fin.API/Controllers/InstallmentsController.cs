@@ -23,7 +23,7 @@ public class InstallmentsController : MainController
     }
 
     [HttpGet]
-    [ClaimsAuthorize("FIN:TRN_LER")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Read)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<IReadOnlyList<InstallmentPlanResponse>>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<InstallmentPlanResponse>>> GetAll(
         [FromQuery] string? status = null,
@@ -32,14 +32,14 @@ public class InstallmentsController : MainController
         => CustomResponse(await _installmentService.ListAsync(UsuarioId, status, competence, ct));
 
     [HttpPost]
-    [ClaimsAuthorize("FIN:TRN_CRIAR")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Create)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<InstallmentPlanResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<InstallmentPlanResponse>> Create([FromBody] CreateInstallmentPlanRequest request, CancellationToken ct)
         => CustomResponse(await _installmentService.CreateAsync(request, UsuarioId, ct));
 
     [HttpDelete("{id}")]
-    [ClaimsAuthorize("FIN:TRN_EXCLUIR")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Delete)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<bool>> Delete(string id, CancellationToken ct)

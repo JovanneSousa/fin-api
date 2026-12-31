@@ -23,28 +23,28 @@ public class InvoicesController : MainController
     }
 
     [HttpGet("{id}")]
-    [ClaimsAuthorize("FIN:TRN_LER")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Read)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<InvoiceResponse>> GetById(string id, CancellationToken ct)
         => CustomResponse(await _invoiceService.GetByIdAsync(id, UsuarioId, ct));
 
     [HttpGet("card/{cardId}/competence/{competence}")]
-    [ClaimsAuthorize("FIN:TRN_LER")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Read)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<InvoiceResponse>> GetByCardAndCompetence(string cardId, string competence, CancellationToken ct)
         => CustomResponse(await _invoiceService.GetByCardAndCompetenceAsync(cardId, UsuarioId, competence, ct));
 
     [HttpPost("{id}/pay")]
-    [ClaimsAuthorize("FIN:TRN_EDITAR")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Edit)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<InvoiceResponse>> Pay(string id, [FromBody] PayInvoiceRequest request, CancellationToken ct)
         => CustomResponse(await _invoiceService.PayAsync(id, request, UsuarioId, ct));
 
     [HttpPut("{id}/payments/{paymentId}")]
-    [ClaimsAuthorize("FIN:TRN_EDITAR")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Edit)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<InvoiceResponse>> UpdatePayment(
@@ -55,28 +55,28 @@ public class InvoicesController : MainController
         => CustomResponse(await _invoiceService.UpdatePaymentAsync(id, paymentId, request, UsuarioId, ct));
 
     [HttpDelete("{id}/payments/{paymentId}")]
-    [ClaimsAuthorize("FIN:TRN_EXCLUIR")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Delete)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<InvoiceResponse>> CancelPayment(string id, string paymentId, CancellationToken ct)
         => CustomResponse(await _invoiceService.CancelPaymentAsync(id, paymentId, UsuarioId, ct));
 
     [HttpPost("{id}/carry-over")]
-    [ClaimsAuthorize("FIN:TRN_EDITAR")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Edit)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<InvoiceResponse>> CarryOver(string id, CancellationToken ct)
         => CustomResponse(await _invoiceService.CarryOverRemainingBalanceAsync(id, UsuarioId, ct));
 
     [HttpPost("{id}/refund")]
-    [ClaimsAuthorize("FIN:TRN_CRIAR")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Create)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<InvoiceResponse>> ApplyRefund(string id, [FromBody] InvoiceRefundRequest request, CancellationToken ct)
         => CustomResponse(await _invoiceService.ApplyRefundAsync(id, request, UsuarioId, ct));
 
     [HttpPost("{id}/anticipate")]
-    [ClaimsAuthorize("FIN:TRN_EDITAR")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Edit)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<InvoiceResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<InvoiceResponse>> Anticipate(string id, [FromBody] AnticipateInstallmentsRequest request, CancellationToken ct)
