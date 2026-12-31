@@ -26,7 +26,7 @@ public class BudgetsController : MainController
     }
 
     [HttpGet]
-    [ClaimsAuthorize("FIN:TRN_LER")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Read)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<MonthlyBudgetsResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<MonthlyBudgetsResponse>> GetMonthlyBudgets(
@@ -35,7 +35,7 @@ public class BudgetsController : MainController
         => CustomResponse(await _budgetService.GetMonthlyBudgetsAsync(UsuarioId, competence, ct));
 
     [HttpPost]
-    [ClaimsAuthorize("FIN:TRN_CRIAR")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Create)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<CategoryBudgetItemResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<CategoryBudgetItemResponse>> Create(
@@ -44,7 +44,7 @@ public class BudgetsController : MainController
         => CustomResponse(await _budgetService.CreateBudgetAsync(UsuarioId, request, ct));
 
     [HttpPut("{id}")]
-    [ClaimsAuthorize("FIN:TRN_EDITAR")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Edit)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<CategoryBudgetItemResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<CategoryBudgetItemResponse>> Update(
@@ -54,14 +54,14 @@ public class BudgetsController : MainController
         => CustomResponse(await _budgetService.UpdateBudgetAsync(UsuarioId, id, request, ct));
 
     [HttpDelete("{id}")]
-    [ClaimsAuthorize("FIN:TRN_EXCLUIR")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Delete)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<bool>> Delete(string id, CancellationToken ct = default)
         => CustomResponse(await _budgetService.DeleteBudgetAsync(UsuarioId, id, ct));
 
     [HttpPost("copy-previous")]
-    [ClaimsAuthorize("FIN:TRN_CRIAR")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Create)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<CopyPreviousBudgetsResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<CopyPreviousBudgetsResponse>> CopyPrevious(
@@ -70,13 +70,13 @@ public class BudgetsController : MainController
         => CustomResponse(await _budgetService.CopyFromPreviousMonthAsync(UsuarioId, request, ct));
 
     [HttpGet("allocation-rule")]
-    [ClaimsAuthorize("FIN:TRN_LER")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Read)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<AllocationRuleResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<AllocationRuleResponse>> GetAllocationRule(CancellationToken ct = default)
         => CustomResponse(await _allocationRuleService.GetAllocationRuleAsync(UsuarioId, ct));
 
     [HttpPut("allocation-rule")]
-    [ClaimsAuthorize("FIN:TRN_EDITAR")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Edit)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<AllocationRuleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<AllocationRuleResponse>> UpsertAllocationRule(
@@ -85,7 +85,7 @@ public class BudgetsController : MainController
         => CustomResponse(await _allocationRuleService.UpsertAllocationRuleAsync(UsuarioId, request, ct));
 
     [HttpGet("allocation-rule/summary")]
-    [ClaimsAuthorize("FIN:TRN_LER")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Read)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<AllocationSummaryResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<AllocationSummaryResponse>> GetAllocationSummary(

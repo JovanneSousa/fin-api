@@ -30,20 +30,20 @@ public class ReportsController : MainController
     }
 
     [HttpGet("net-worth")]
-    [ClaimsAuthorize("FIN:TRN_LER")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Read)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<NetWorthResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<NetWorthResponse>> GetNetWorth([FromQuery] int months = 12, CancellationToken ct = default)
         => CustomResponse(await _patrimonyService.GetNetWorthAsync(UsuarioId, months, ct));
 
     [HttpPost("snapshots/recalculate")]
-    [ClaimsAuthorize("FIN:TRN_EDITAR")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Edit)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<MonthlySnapshotDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<MonthlySnapshotDto>> RecalculateSnapshot([FromQuery] string? competence = null, CancellationToken ct = default)
         => CustomResponse(await _snapshotService.RecalculateMonthAsync(UsuarioId, competence, ct));
 
     [HttpGet("cash-flow-forecast")]
-    [ClaimsAuthorize("FIN:TRN_LER")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Read)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<CashFlowForecastResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<CashFlowForecastResponse>> GetCashFlowForecast(
         [FromQuery] int months = 6,
@@ -52,7 +52,7 @@ public class ReportsController : MainController
         => CustomResponse(await _patrimonyService.GetCashFlowForecastAsync(UsuarioId, months, walletId, ct));
 
     [HttpGet("financial-health")]
-    [ClaimsAuthorize("FIN:TRN_LER")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Read)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<FinancialHealthResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<FinancialHealthResponse>> GetFinancialHealth(
@@ -61,7 +61,7 @@ public class ReportsController : MainController
         => CustomResponse(await _analyticsService.GetFinancialHealthAsync(UsuarioId, competence, ct));
 
     [HttpGet("calendar")]
-    [ClaimsAuthorize("FIN:TRN_LER")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Read)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<CalendarReportResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<CalendarReportResponse>> GetCalendar(
@@ -82,7 +82,7 @@ public class ReportsController : MainController
     }
 
     [HttpGet("comparative")]
-    [ClaimsAuthorize("FIN:TRN_LER")]
+    [ClaimsAuthorize(FinPermissions.Transactions.Read)]
     [ProducesResponseType(typeof(ResponseSuccessDTO<ComparativeReportResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<ComparativeReportResponse>> GetComparative(

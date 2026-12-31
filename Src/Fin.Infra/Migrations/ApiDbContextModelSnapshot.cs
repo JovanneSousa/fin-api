@@ -457,10 +457,6 @@ namespace Fin.Infra.Migrations
                     b.Property<string>("Id")
                         .HasColumnType("text");
 
-                    b.Property<decimal>("ActiveDebtsTotal")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
-
                     b.Property<decimal>("AvailableCash")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");

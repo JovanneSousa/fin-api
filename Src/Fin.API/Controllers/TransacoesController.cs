@@ -1,4 +1,4 @@
-﻿using Fin.Application.DTOs;
+using Fin.Application.DTOs;
 using Fin.Domain.Models;
 using Fin.Application.Notificacoes;
 using Microsoft.AspNetCore.Authorization;
@@ -30,14 +30,14 @@ namespace Fin.Api.Controllers
         /// <returns>O valor do saldo total.</returns>
         /// <response code="200">Retorna o saldo atual.</response>
         [HttpGet("saldo")]
-        [ClaimsAuthorize( "FIN:TRN_LER")]
+        [ClaimsAuthorize(FinPermissions.Transactions.Read)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<decimal>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<decimal>> GetSaldoAtual() =>
             CustomResponse(await _transacaoService.GetSaldoTotalAsync(UsuarioId));
 
         [HttpGet("saldo-resumo")]
-        [ClaimsAuthorize("FIN:TRN_LER")]
+        [ClaimsAuthorize(FinPermissions.Transactions.Read)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<BalanceSummaryResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<BalanceSummaryResponse>> GetSaldoResumo([FromQuery] string? walletId = null) =>
@@ -51,7 +51,7 @@ namespace Fin.Api.Controllers
         /// <returns>Resultado paginado de transações.</returns>
         /// <response code="200">Retorna a página de transações solicitada.</response>
         [HttpGet]
-        [ClaimsAuthorize("FIN:TRN_LER")]
+        [ClaimsAuthorize(FinPermissions.Transactions.Read)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<PagedResultDTO<TransacaoDTO>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<PagedResultDTO<TransacaoDTO>>> GetTransacoes(
@@ -68,7 +68,7 @@ namespace Fin.Api.Controllers
         /// <returns>Uma lista de transações filtradas.</returns>
         /// <response code="200">Retorna a lista de transações filtradas.</response>
         [HttpGet("periodo")]
-        [ClaimsAuthorize( "FIN:TRN_LER")]
+        [ClaimsAuthorize(FinPermissions.Transactions.Read)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<IEnumerable<TransacaoDTO>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<IEnumerable<TransacaoDTO>>> FiltrarTransacoes(
@@ -90,7 +90,7 @@ namespace Fin.Api.Controllers
         /// <returns>Uma lista de receita e despesas agrupadas por mês.</returns>
         /// <response code="200">Retorna a lista de receitas e despesas agrupadas.</response>
         [HttpGet("saldo-mes")]
-        [ClaimsAuthorize( "FIN:TRN_LER")]
+        [ClaimsAuthorize(FinPermissions.Transactions.Read)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<IEnumerable<SaldoMensalDTO>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<IEnumerable<SaldoMensalDTO>>> ObterReceitaDespesaPorMes(
@@ -110,7 +110,7 @@ namespace Fin.Api.Controllers
         /// <response code="200">Transação criada com sucesso.</response>
         /// <response code="400">Se houver erros nos dados enviados.</response>
         [HttpPost("novo")]
-        [ClaimsAuthorize( "FIN:TRN_CRIAR")]
+        [ClaimsAuthorize(FinPermissions.Transactions.Create)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<TransacaoDTO>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<TransacaoDTO>> Post(
@@ -119,14 +119,14 @@ namespace Fin.Api.Controllers
             => CustomResponse(await _transacaoService.CreateTransactionAsync(transacao, UsuarioId, idempotencyKey));
 
         [HttpPatch("{id}/settle")]
-        [ClaimsAuthorize("FIN:TRN_EDITAR")]
+        [ClaimsAuthorize(FinPermissions.Transactions.Edit)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<TransacaoDTO>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<TransacaoDTO>> Settle(string id)
             => CustomResponse(await _transacaoService.SettleTransactionAsync(id, UsuarioId));
 
         [HttpPost("refund")]
-        [ClaimsAuthorize("FIN:TRN_CRIAR")]
+        [ClaimsAuthorize(FinPermissions.Transactions.Create)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<TransacaoDTO>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<TransacaoDTO>> CreateRefund(
@@ -142,7 +142,7 @@ namespace Fin.Api.Controllers
         /// <response code="200">Transação excluída com sucesso.</response>
         /// <response code="404">Se a transação não for encontrada.</response>
         [HttpDelete("{id}")]
-        [ClaimsAuthorize( "FIN:TRN_EXCLUIR")]
+        [ClaimsAuthorize(FinPermissions.Transactions.Delete)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<bool>),StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
@@ -157,7 +157,7 @@ namespace Fin.Api.Controllers
         /// <response code="200">Retorna a transação solicitada.</response>
         /// <response code="404">Se a transação não for encontrada.</response>
         [HttpGet("{id}")]
-        [ClaimsAuthorize( "FIN:TRN_LER")]
+        [ClaimsAuthorize(FinPermissions.Transactions.Read)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<TransacaoDTO>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
@@ -173,7 +173,7 @@ namespace Fin.Api.Controllers
         /// <response code="200">Transação atualizada com sucesso.</response>
         /// <response code="400">Se houver erros nos dados enviados.</response>
         [HttpPut("{id}")]
-        [ClaimsAuthorize( "FIN:TRN_EDITAR")]
+        [ClaimsAuthorize(FinPermissions.Transactions.Edit)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<TransacaoDTO>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<TransacaoDTO>> Update(string id, [FromBody] TransacaoDTO transacao)

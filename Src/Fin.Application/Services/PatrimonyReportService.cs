@@ -93,7 +93,6 @@ public class PatrimonyReportService : BaseService, IPatrimonyReportService
             ReservedCash = reservedCash,
             InvestmentsTotal = 0m,
             CreditCardPassives = creditCardPassives,
-            ActiveDebtsTotal = 0m,
             NetWorth = netWorth,
             LiquidityDistribution = distribution,
             WalletBreakdown = breakdown,

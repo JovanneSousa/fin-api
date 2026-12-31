@@ -60,7 +60,6 @@ public class MonthlySnapshotRepository : BaseRepository, IMonthlySnapshotReposit
                     snapshot.TotalIncome,
                     snapshot.TotalExpense,
                     snapshot.InvestmentsTotal,
-                    snapshot.ActiveDebtsTotal,
                     snapshot.CalculatedAt);
                 _context.MonthlySnapshots.Update(existing);
             }
