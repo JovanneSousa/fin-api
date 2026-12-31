@@ -1,6 +1,6 @@
 # Mapeamento de Fluxos e Arquitetura — Fin-API (`docs/flows.md`)
 
-Este documento mapeia os fluxos reais implementados na `Fin-API` após a entrega e o saneamento das **Fases 0 e 1** da Issue #16.
+Este documento mapeia os fluxos reais implementados na `Fin-API` cobrindo as **Fases 0, 1, 2A, 3 e 4**.
 
 ---
 
@@ -12,7 +12,8 @@ flowchart LR
     Smart["SmartApi (Spring AI)"] -->|JWT Bearer| Api
     IdP["Identix / Auth.Api"] <-->|JWKS Discovery| Api
     Api --> App["Fin.Application (Services + Shared SOLID)"]
-    Job["RecurrenceGenerationHostedService (6h)"] --> App
+    Job1["RecurrenceGenerationHostedService (6h)"] --> App
+    Job2["MonthlySnapshotHostedService (12h)"] --> App
     App --> Infra["Fin.Infra (Repositories + UnitOfWork + EF Core)"]
     Infra --> PG[(PostgreSQL)]
 ```
@@ -20,7 +21,9 @@ flowchart LR
 ### Serviços Transversais SOLID (`Src/Fin.Application/Services/Shared/`)
 - **`ICategoryValidator`:** valida existência, permissão (`IsDefault || UserId`), `Type` e bloqueio de categoria oculta (`IsCategoryHiddenAsync`).
 - **`IWalletResolver`:** resolve carteira solicitada ou provisiona/retorna a `"Carteira Principal"` (`EnsureDefaultWalletAsync` idempotente).
+- **`IFallbackCategoryResolver`:** resolve categoria preferencial ou faz fallback para a primeira categoria de despesa (ou qualquer) do usuário.
 - **`IInvoiceAllocationService`:** valida cartão ativo, aloca transações em `Invoice`s sequenciais via `BillingCycle`, protege faturas fechadas/pagas, recalcula totais e resolve fatura de destino para estornos.
+- **`CompetenceExpenseHelper`:** resolve competência `YYYY-MM`, limites UTC do mês, agrega despesas líquidas (`Despesa - Refund`) e padroniza `RoundMoney` (`AwayFromZero`).
 
 ---
 
@@ -127,7 +130,25 @@ stateDiagram-v2
 
 ---
 
-## 8. Planejamento Ativo: Orçamentos e Regra 50/30/20 (`/api/budgets`)
+## 8. Carteiras, Transferências, Ajuste de Saldo e Caixinhas/Reservas (`/api/wallets` — Fase 2A)
+
+- **Troca de Carteira Padrão (`POST /api/wallets/{id}/set-default`):** atômica via `IUnitOfWork`, respeitando o índice único filtrado `UX_Wallets_UserId_Default`.
+- **Transferência entre Carteiras (`POST /api/wallets/transfer`):** idempotente (`IdempotencyKey`), valida saldo disponível (`RealBalance - TotalReserved`) da carteira de origem e cria par atômico de transações (`Nature = Transfer`, débito na origem + crédito no destino). No saldo consolidado (`walletId == null`) e nos gráficos de competência, `Transfer` é neutro; na exclusão de qualquer perna, ambas são removidas atomicamente.
+- **Ajuste de Saldo (`POST /api/wallets/{id}/adjust-balance`):** reconciliação idempotente via `Nature = BalanceAdjustment`, bloqueando saldo resultante menor que o total alocado em reservas.
+- **Caixinhas / Reservas (`WalletReserve`):** reservas lógicas vinculadas a uma carteira (`allocate` / `redeem`). `AvailableBalance = RealBalance - sum(Reserves.CurrentAmount)`. Arquivamento de carteira é bloqueado se for padrão, possuir cartões ativos vinculados, saldo real diferente de zero ou reservas com saldo positivo.
+
+---
+
+## 9. Snapshots Patrimoniais e Relatórios Analíticos (`/api/reports` — Fase 3)
+
+- **Consolidação de Snapshots (`MonthlySnapshot`):** o `MonthlySnapshotHostedService` consolida periodicamente (a cada 12h) o mês anterior e o atual para todos os usuários ativos. Sob demanda, `MonthlySnapshotService` executa backfill preguiçoso de até 24 meses (com cache TTL de 15 min para o mês corrente) e permite recálculo manual em `POST /api/reports/snapshots/recalculate`.
+- **Patrimônio Líquido (`GET /api/reports/net-worth`):** soma o caixa das carteiras (quebrado por liquidez e reservas) e subtrai todos os passivos de faturas de cartão em aberto (`NetWorth = AvailableCash + ReservedCash - UnpaidCardPassives`).
+- **Previsão de Fluxo de Caixa (`GET /api/reports/cash-flow-forecast`):** projeta de 1 a 12 meses combinando saldo inicial, transações pendentes em carteira, faturas em aberto e ocorrências virtuais de recorrências ativas ainda não materializadas (evitando dupla contagem), sinalizando risco de saldo negativo.
+- **Saúde Financeira, Calendário e Comparativo:** `AnalyticsReportService` consolida taxa de poupança, despesas fixas vs. variáveis, calendário diário de vencimentos e comparativo/DRE por categoria sob `AccountingRegime` (`Accrual` ou `Cash`).
+
+---
+
+## 10. Planejamento Ativo: Orçamentos e Regra 50/30/20 (`/api/budgets` — Fase 4)
 
 - **Orçamentos Mensais (`/api/budgets`):** `CategoryBudget` por `(UserId, CategoryId, Competence)` exclusivo para categorias de `Despesa`. O gasto realizado segue o regime de competência (`Accrual`: débito/PIX + cartão − `Refund`, ignorando `InvoiceSettlement`, `Transfer`, `BalanceAdjustment` e `Cancelled`). Status: `Exceeded` (`spent > planned`), `Warning` (`usage >= WarningThresholdPercent`, default `80%`) e `Normal`. Cópia do mês anterior (`POST /api/budgets/copy-previous`) é atômica via `IUnitOfWork` e respeita `overwrite` (default `false`).
 - **Regra 50/30/20 (`/api/budgets/allocation-rule`):** `AllocationRule` por usuário (default virtual `50/30/20`, validação soma `== 100%`, `MonthlyIncomeTarget` opcional como fallback de `IncomeBase` quando a renda do mês ainda é zero). Categorias de despesa suportam `AllocationBucket` (`Essential`, `Want`, `Savings`), com overrides por usuário em categorias padrão via `UserCategoryAllocation`. No resumo (`/summary`), despesas sem balde aparecem em `Unclassified` e `SavingsRealized = SavingsCategoryExpenses + max(0, TotalIncome - TotalExpense)`.
