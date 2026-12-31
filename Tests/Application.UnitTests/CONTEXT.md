@@ -37,6 +37,7 @@
 | `Phase2WalletsAndReservesTests.cs` | 8 / 0 | SQLite `:memory:` + `Moq` | Troca atômica de carteira padrão, transferências (neutras no consolidado), ajuste de saldo, reservas/caixinhas e saldo disponível, guardas de arquivamento, idempotência e exclusão em par. |
 | `Phase3ReportsAndSnapshotsTests.cs` | 4 / 0 | EF Core SQLite `:memory:` | Patrimônio líquido e backfill de snapshots, previsão de fluxo de caixa (sem dupla contagem + risco negativo), saúde financeira, comparativo e calendário. |
 | `Phase4PlanningBudgetsTests.cs` | 4 / 0 | EF Core SQLite `:memory:` | `CategoryBudget` (accrual, thresholds, cópia com `overwrite`), `AllocationRule` 50/30/20 (`Unclassified`, fallback sem poupança falsa) e isolamento de `UserCategoryAllocation`. |
+| `EnglishContractsAndDeprecationTests.cs` | 7 / 0 | `Moq` + `DefaultHttpContext` | Fase 5 (Expand): `TransactionsController`, `UsersController`, `CategoriesController` (`FIN:CTG_EDITAR` + dual-field `colorId`/`corId`), `DeprecatedEndpointAttribute` (`Deprecation: true`, `Link` e log `Warning`). |
 
 ---
 

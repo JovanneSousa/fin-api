@@ -30,6 +30,7 @@ namespace Fin.Api.Controllers
         /// <returns>O valor do saldo total.</returns>
         /// <response code="200">Retorna o saldo atual.</response>
         [HttpGet("saldo")]
+        [DeprecatedEndpoint("/api/transactions/balance")]
         [ClaimsAuthorize(FinPermissions.Transactions.Read)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<decimal>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
@@ -37,6 +38,7 @@ namespace Fin.Api.Controllers
             CustomResponse(await _transacaoService.GetSaldoTotalAsync(UsuarioId));
 
         [HttpGet("saldo-resumo")]
+        [DeprecatedEndpoint("/api/transactions/balance-summary")]
         [ClaimsAuthorize(FinPermissions.Transactions.Read)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<BalanceSummaryResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
@@ -51,6 +53,7 @@ namespace Fin.Api.Controllers
         /// <returns>Resultado paginado de transações.</returns>
         /// <response code="200">Retorna a página de transações solicitada.</response>
         [HttpGet]
+        [DeprecatedEndpoint("/api/transactions")]
         [ClaimsAuthorize(FinPermissions.Transactions.Read)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<PagedResultDTO<TransacaoDTO>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
@@ -68,6 +71,7 @@ namespace Fin.Api.Controllers
         /// <returns>Uma lista de transações filtradas.</returns>
         /// <response code="200">Retorna a lista de transações filtradas.</response>
         [HttpGet("periodo")]
+        [DeprecatedEndpoint("/api/transactions/period")]
         [ClaimsAuthorize(FinPermissions.Transactions.Read)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<IEnumerable<TransacaoDTO>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
@@ -90,6 +94,7 @@ namespace Fin.Api.Controllers
         /// <returns>Uma lista de receita e despesas agrupadas por mês.</returns>
         /// <response code="200">Retorna a lista de receitas e despesas agrupadas.</response>
         [HttpGet("saldo-mes")]
+        [DeprecatedEndpoint("/api/transactions/monthly-summary")]
         [ClaimsAuthorize(FinPermissions.Transactions.Read)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<IEnumerable<SaldoMensalDTO>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
@@ -110,6 +115,7 @@ namespace Fin.Api.Controllers
         /// <response code="200">Transação criada com sucesso.</response>
         /// <response code="400">Se houver erros nos dados enviados.</response>
         [HttpPost("novo")]
+        [DeprecatedEndpoint("/api/transactions")]
         [ClaimsAuthorize(FinPermissions.Transactions.Create)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<TransacaoDTO>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
@@ -119,6 +125,7 @@ namespace Fin.Api.Controllers
             => CustomResponse(await _transacaoService.CreateTransactionAsync(transacao, UsuarioId, idempotencyKey));
 
         [HttpPatch("{id}/settle")]
+        [DeprecatedEndpoint("/api/transactions/{id}/settle")]
         [ClaimsAuthorize(FinPermissions.Transactions.Edit)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<TransacaoDTO>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
@@ -126,6 +133,7 @@ namespace Fin.Api.Controllers
             => CustomResponse(await _transacaoService.SettleTransactionAsync(id, UsuarioId));
 
         [HttpPost("refund")]
+        [DeprecatedEndpoint("/api/transactions/refund")]
         [ClaimsAuthorize(FinPermissions.Transactions.Create)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<TransacaoDTO>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
@@ -142,6 +150,7 @@ namespace Fin.Api.Controllers
         /// <response code="200">Transação excluída com sucesso.</response>
         /// <response code="404">Se a transação não for encontrada.</response>
         [HttpDelete("{id}")]
+        [DeprecatedEndpoint("/api/transactions/{id}")]
         [ClaimsAuthorize(FinPermissions.Transactions.Delete)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<bool>),StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -157,6 +166,7 @@ namespace Fin.Api.Controllers
         /// <response code="200">Retorna a transação solicitada.</response>
         /// <response code="404">Se a transação não for encontrada.</response>
         [HttpGet("{id}")]
+        [DeprecatedEndpoint("/api/transactions/{id}")]
         [ClaimsAuthorize(FinPermissions.Transactions.Read)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<TransacaoDTO>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -173,6 +183,7 @@ namespace Fin.Api.Controllers
         /// <response code="200">Transação atualizada com sucesso.</response>
         /// <response code="400">Se houver erros nos dados enviados.</response>
         [HttpPut("{id}")]
+        [DeprecatedEndpoint("/api/transactions/{id}")]
         [ClaimsAuthorize(FinPermissions.Transactions.Edit)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<TransacaoDTO>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
@@ -184,6 +195,7 @@ namespace Fin.Api.Controllers
         /// </summary>
         /// <returns>Status 200 OK.</returns>
         [HttpGet("health")]
+        [DeprecatedEndpoint("/health")]
         [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK)]
         public ActionResult WakeUp()

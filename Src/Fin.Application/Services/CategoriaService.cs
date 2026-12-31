@@ -263,12 +263,13 @@ namespace Fin.Application.Services
                             return RetornaErroProcessamento<bool>("Houve um problema ao atualizar a categoria!");
                     }
 
-                    if (!string.IsNullOrWhiteSpace(categoriaDTO.CorId))
+                    var effectiveColorId = categoriaDTO.EffectiveColorId;
+                    if (!string.IsNullOrWhiteSpace(effectiveColorId))
                     {
-                        var corResult = categoriaDTO.CorId == categoria.CorId
+                        var corResult = effectiveColorId == categoria.CorId
                             ? await ExecuteAsync(() => _repository.RemoverCorPersonalizadaAsync(userId, categoria.Id))
-                            : categoria.Cor?.Id == categoriaDTO.CorId
-                                || await ExecuteAsync(() => _repository.UpsertCorPersonalizadaAsync(userId, categoria.Id, categoriaDTO.CorId));
+                            : categoria.Cor?.Id == effectiveColorId
+                                || await ExecuteAsync(() => _repository.UpsertCorPersonalizadaAsync(userId, categoria.Id, effectiveColorId));
 
                         if (!corResult)
                             return RetornaErroProcessamento<bool>("Houve um problema ao atualizar a categoria!");
@@ -350,6 +351,11 @@ namespace Fin.Application.Services
             }
 
             var mapped = _mapper.Map(categoriaDTO, categoria);
+            var effectiveColorId = categoriaDTO.EffectiveColorId;
+            if (!string.IsNullOrWhiteSpace(effectiveColorId))
+            {
+                mapped.CorId = effectiveColorId;
+            }
             if (categoriaDTO.ClearAllocationBucket)
             {
                 mapped.DefaultAllocationBucket = null;

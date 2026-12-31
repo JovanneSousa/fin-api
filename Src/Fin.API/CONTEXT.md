@@ -55,9 +55,11 @@ Todas herdam de `MainController` (`CustomResponse<T>` -> `200` ou `400`) e exige
 
 | Controller | Rota Base | Principais Ações | Claims |
 | :--- | :--- | :--- | :--- |
-| `UsuarioController` | `api/usuarios` | `GET ""` (perfil do usuário) | Apenas `[Authorize]` |
-| `CategoriesController` | `api/categories` | `GET ""`, `{id}`, `icones`, `cores`; `POST ""`; `PUT atualizar/{id}`; `DELETE {id}` | `FIN:CTG_LER`, `CRIAR` (*PUT também usa CRIAR*), `EXCLUIR` |
-| `TransacoesController` | `api/transacoes` | `GET ""`, `saldo`, `saldo-resumo`, `periodo`, `saldo-mes`, `{id}`, `health` (`[AllowAnonymous]`); `POST novo`, `refund`; `PATCH {id}/settle`; `PUT {id}`; `DELETE {id}` | `FIN:TRN_LER`, `CRIAR`, `EDITAR`, `EXCLUIR` |
+| `UsersController` | `api/users` | `GET me` (perfil do usuário em inglês) | Apenas `[Authorize]` |
+| `UsuarioController` *(legado)* | `api/usuarios` | `GET ""` (`[DeprecatedEndpoint("/api/users/me")]`) | Apenas `[Authorize]` |
+| `CategoriesController` | `api/categories` | `GET ""`, `{id}`, `icons`, `colors` (+ `icones`, `cores` deprecados); `POST ""`; `PUT {id}` (`FIN:CTG_EDITAR`) + `PUT atualizar/{id}` (deprecado, `FIN:CTG_CRIAR`); `DELETE {id}` | `FIN:CTG_LER`, `CRIAR`, `EDITAR`, `EXCLUIR` |
+| `TransactionsController` | `api/transactions` | `GET ""`, `balance`, `balance-summary`, `period`, `monthly-summary`, `{id}`; `POST ""`, `refund`; `PATCH {id}/settle`; `PUT {id}`; `DELETE {id}` | `FIN:TRN_LER`, `CRIAR`, `EDITAR`, `EXCLUIR` |
+| `TransacoesController` *(legado)* | `api/transacoes` | Todas as ações legadas marcadas com `[DeprecatedEndpoint]` (incluindo `health` -> `/health`) | `FIN:TRN_LER`, `CRIAR`, `EDITAR`, `EXCLUIR` |
 | `WalletsController` | `api/wallets` | CRUD, `resolve`, `{id}/set-default`, `transfer`, `{id}/adjust-balance`, CRUD + `allocate`/`redeem` em `{id}/reserves` | `FIN:TRN_*` |
 | `InstallmentsController` | `api/installments` | `GET ""`, `POST ""`, `DELETE {id}` | `FIN:TRN_*` |
 | `RecurrencesController` | `api/recurrences` | CRUD, `subscriptions-summary`, `projection`, `PATCH {id}/amount`, `pause`, `resume`, `cancel` | `FIN:TRN_*` |
@@ -70,8 +72,8 @@ Todas herdam de `MainController` (`CustomResponse<T>` -> `200` ou `400`) e exige
 
 ## 4. Invariantes, Contratos e Armadilhas Conhecidas (Gotchas)
 
-1. **Bug Conhecido em `CorsConfig.cs:25`:** `WithHeaders` omite `Idempotency-Key` (afetando chamadas via browser para `POST /api/transacoes/novo` e `POST /api/transacoes/refund`).
-2. **Permissão de Edição de Categoria:** `PUT api/categories/atualizar/{id}` exige atualmente `FIN:CTG_CRIAR` (não `FIN:CTG_EDITAR`).
+1. **Expand & Contract (Fase 5):** `TransactionsController`, `UsersController`, `CategoriesController` (`icons`, `colors`, `PUT {id}`) e `GET /health` são os contratos canônicos em inglês. Rotas legadas permanecem ativas com `[DeprecatedEndpoint]` (`Deprecation: true`, `Link` e log `Warning` estruturado no Serilog/Loki) até o *Contract* (ver `docs/smart-api-migration-checklist.md`).
+2. **CORS (`CorsConfig.cs`):** libera `Idempotency-Key` em `WithHeaders` e expõe `X-Correlation-Id`, `Deprecation` e `Link` em `WithExposedHeaders`.
 3. **Envelope Único em `MainController`:** `CustomResponse<T>` retorna exclusivamente `200 OK` ou `400 BadRequest` (nunca `201`/`204`/`404`, mesmo onde `[ProducesResponseType(404)]` está declarado).
 4. **HostedServices sem Lock Distribuído:** rodar mais de uma réplica da API disparará `RecurrenceGenerationHostedService` e `MonthlySnapshotHostedService` simultaneamente (atualmente mitigado apenas pelos índices únicos de banco).
 5. **Namespace Duplo:** mistura `Fin.Api.*` e `Fin.API.*` entre pastas (`Program.cs` importa ambos).

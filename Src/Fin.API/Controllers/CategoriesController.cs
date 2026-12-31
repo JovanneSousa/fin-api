@@ -50,24 +50,40 @@ namespace Fin.Api.Controllers
         public async Task<ActionResult<IEnumerable<CategoriaDTO>>> ListarCategorias() 
             => CustomResponse(await _categoriaService.ListCategoriasAsync(UsuarioId));
 
+        [HttpGet("icons")]
+        [ClaimsAuthorize(FinPermissions.Categories.Read)]
+        [ProducesResponseType(typeof(ResponseSuccessDTO<IEnumerable<IconDTO>>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
+        public async Task<ActionResult<IEnumerable<IconDTO>>> ListIcons()
+            => CustomResponse(await _categoriaService.ListarIconesAsync());
+
         /// <summary>
-        /// Obtém a lista de ícones disponíveis para as categorias.
+        /// Obtém a lista de ícones disponíveis para as categorias (rota legada deprecada).
         /// </summary>
         /// <returns>Uma lista de ícones.</returns>
         /// <response code="200">Retorna a lista de ícones.</response>
         [HttpGet("icones")]
+        [DeprecatedEndpoint("/api/categories/icons")]
         [ClaimsAuthorize(FinPermissions.Categories.Read)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<IEnumerable<IconDTO>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<IEnumerable<IconDTO>>> ListarIcones()
             => CustomResponse(await _categoriaService.ListarIconesAsync());
 
+        [HttpGet("colors")]
+        [ClaimsAuthorize(FinPermissions.Categories.Read)]
+        [ProducesResponseType(typeof(ResponseSuccessDTO<IEnumerable<CorDTO>>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
+        public async Task<ActionResult<IEnumerable<CorDTO>>> ListColors()
+            => CustomResponse(await _categoriaService.ListarCoresAsync());
+
         /// <summary>
-        /// Obtém a lista de cores disponíveis para as categorias.
+        /// Obtém a lista de cores disponíveis para as categorias (rota legada deprecada).
         /// </summary>
         /// <returns>Uma lista de cores.</returns>
         /// <response code="200">Retorna a lista de cores.</response>
         [HttpGet("cores")]
+        [DeprecatedEndpoint("/api/categories/colors")]
         [ClaimsAuthorize(FinPermissions.Categories.Read)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<IEnumerable<CorDTO>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
@@ -88,8 +104,15 @@ namespace Fin.Api.Controllers
         public async Task<ActionResult<CategoriaDTO>> Cadastrar([FromBody] CategoriaDTO categoria)
             => CustomResponse(await _categoriaService.CreateCategoriaAsync(UsuarioId, categoria));
 
+        [HttpPut("{id}")]
+        [ClaimsAuthorize(FinPermissions.Categories.Edit)]
+        [ProducesResponseType(typeof(ResponseSuccessDTO<CategoriaDTO>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]
+        public async Task<ActionResult<CategoriaDTO>> UpdateCategory(string id, [FromBody] CategoriaUpdateDTO categoria)
+            => CustomResponse(await _categoriaService.AtualizarCategoria(categoria, UsuarioId, id));
+
         /// <summary>
-        /// Atualiza os dados de uma categoria existente.
+        /// Atualiza os dados de uma categoria existente (rota legada deprecada).
         /// </summary>
         /// <param name="categoria">Novos dados da categoria.</param>
         /// <param name="id">O ID da categoria a ser atualizada.</param>
@@ -97,6 +120,7 @@ namespace Fin.Api.Controllers
         /// <response code="200">Categoria atualizada com sucesso.</response>
         /// <response code="400">Se houver erros de validação.</response>
         [HttpPut("atualizar/{id}")]
+        [DeprecatedEndpoint("/api/categories/{id}")]
         [ClaimsAuthorize(FinPermissions.Categories.Create)]
         [ProducesResponseType(typeof(ResponseSuccessDTO<CategoriaDTO>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ResponseErrorDTO), StatusCodes.Status400BadRequest)]

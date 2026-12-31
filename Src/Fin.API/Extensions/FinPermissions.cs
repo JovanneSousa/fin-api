@@ -14,6 +14,7 @@ public static class FinPermissions
     {
         public const string Read = "FIN:CTG_LER";
         public const string Create = "FIN:CTG_CRIAR";
+        public const string Edit = "FIN:CTG_EDITAR";
         public const string Delete = "FIN:CTG_EXCLUIR";
     }
 }
