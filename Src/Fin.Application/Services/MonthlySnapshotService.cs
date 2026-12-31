@@ -180,7 +180,6 @@ public class MonthlySnapshotService : BaseService, IMonthlySnapshotService
             totalIncome: totalIncome,
             totalExpense: totalExpense,
             investmentsTotal: 0m,
-            activeDebtsTotal: 0m,
             calculatedAtUtc: calculatedAtUtc);
 
         await ExecuteAsync(async () => await _snapshotRepository.UpsertAsync(snapshot, ct));
@@ -195,7 +194,6 @@ public class MonthlySnapshotService : BaseService, IMonthlySnapshotService
         ReservedCash = s.ReservedCash,
         InvestmentsTotal = s.InvestmentsTotal,
         CreditCardPassives = s.CreditCardPassives,
-        ActiveDebtsTotal = s.ActiveDebtsTotal,
         NetWorth = s.NetWorth,
         TotalIncome = s.TotalIncome,
         TotalExpense = s.TotalExpense,

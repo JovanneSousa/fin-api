@@ -10,7 +10,6 @@ public class MonthlySnapshotDto
     public decimal ReservedCash { get; set; }
     public decimal InvestmentsTotal { get; set; }
     public decimal CreditCardPassives { get; set; }
-    public decimal ActiveDebtsTotal { get; set; }
     public decimal NetWorth { get; set; }
     public decimal TotalIncome { get; set; }
     public decimal TotalExpense { get; set; }
@@ -45,7 +44,6 @@ public class NetWorthResponse
     public decimal ReservedCash { get; set; }
     public decimal InvestmentsTotal { get; set; }
     public decimal CreditCardPassives { get; set; }
-    public decimal ActiveDebtsTotal { get; set; }
     public decimal NetWorth { get; set; }
     public IReadOnlyList<LiquidityDistributionItemDto> LiquidityDistribution { get; set; } = Array.Empty<LiquidityDistributionItemDto>();
     public IReadOnlyList<WalletNetWorthBreakdownDto> WalletBreakdown { get; set; } = Array.Empty<WalletNetWorthBreakdownDto>();

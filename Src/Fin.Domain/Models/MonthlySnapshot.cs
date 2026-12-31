@@ -13,7 +13,6 @@ public class MonthlySnapshot : Entity
     public decimal ReservedCash { get; set; }
     public decimal InvestmentsTotal { get; set; }
     public decimal CreditCardPassives { get; set; }
-    public decimal ActiveDebtsTotal { get; set; }
     public decimal NetWorth { get; set; }
 
     public decimal TotalIncome { get; set; }
@@ -30,7 +29,6 @@ public class MonthlySnapshot : Entity
         decimal totalIncome,
         decimal totalExpense,
         decimal investmentsTotal = 0m,
-        decimal activeDebtsTotal = 0m,
         DateTime? calculatedAtUtc = null)
     {
         TotalCash = RoundMoney(totalCash);
@@ -38,8 +36,7 @@ public class MonthlySnapshot : Entity
         AvailableCash = RoundMoney(TotalCash - ReservedCash);
         InvestmentsTotal = RoundMoney(Math.Max(0m, investmentsTotal));
         CreditCardPassives = RoundMoney(Math.Max(0m, creditCardPassives));
-        ActiveDebtsTotal = RoundMoney(Math.Max(0m, activeDebtsTotal));
-        NetWorth = RoundMoney(TotalCash + InvestmentsTotal - CreditCardPassives - ActiveDebtsTotal);
+        NetWorth = RoundMoney(TotalCash + InvestmentsTotal - CreditCardPassives);
 
         TotalIncome = RoundMoney(Math.Max(0m, totalIncome));
         TotalExpense = RoundMoney(Math.Max(0m, totalExpense));

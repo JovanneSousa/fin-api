@@ -19,7 +19,6 @@ public class MonthlySnapshotConfiguration : IEntityTypeConfiguration<MonthlySnap
         builder.Property(s => s.ReservedCash).HasPrecision(18, 2).IsRequired();
         builder.Property(s => s.InvestmentsTotal).HasPrecision(18, 2).IsRequired();
         builder.Property(s => s.CreditCardPassives).HasPrecision(18, 2).IsRequired();
-        builder.Property(s => s.ActiveDebtsTotal).HasPrecision(18, 2).IsRequired();
         builder.Property(s => s.NetWorth).HasPrecision(18, 2).IsRequired();
 
         builder.Property(s => s.TotalIncome).HasPrecision(18, 2).IsRequired();
